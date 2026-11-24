@@ -1,7 +1,9 @@
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.Linq;
 using System.Windows.Forms;
 
 namespace CmdOps;
@@ -9,29 +11,42 @@ namespace CmdOps;
 /// <summary>
 /// The always-on-top panel. It never activates when clicked (WS_EX_NOACTIVATE + MA_NOACTIVATE, and its
 /// buttons can't take focus), so the terminal or VDI window you were typing in stays active.
+/// Commands show 10 per page (2 columns × 5 rows); the search box narrows them down.
 /// </summary>
 public sealed class PanelForm : Form
 {
     static readonly Color PanelBack = Color.FromArgb(30, 30, 30);
+    static readonly Color SearchBack = Color.FromArgb(45, 45, 45);
+    static readonly Color SelectedBack = Color.FromArgb(80, 80, 80);
     static readonly Color ClipboardBack = Color.FromArgb(40, 70, 110);
     static readonly Color HeaderText = Color.Gainsboro;
     static readonly Color WarningText = Color.Orange;
     const string Title = "≡ CmdOps";
-    const int HeaderButtonsWidth = 196; // mode (72) + 4 small buttons (26) + margins
+    const int HandleWidth = 84;
+    const int HeaderButtonsWidth = 196; // mode (72) + 4 small buttons (26), each with 4 px of margin
+    const int Rows = 5;
+    const int RowHeight = 32;           // 28 px button + 4 px margin
 
     readonly string baseDir;
     Settings settings; // re-read on reload
     readonly ToolTip tooltip = new() { ShowAlways = true };
     readonly FlowLayoutPanel root = NewPanel(FlowDirection.TopDown);
     readonly FlowLayoutPanel header = NewPanel(FlowDirection.LeftToRight);
-    readonly Label statusLabel = new(); // covers the whole header row while a warning shows
     readonly FlowLayoutPanel body = NewPanel(FlowDirection.TopDown);
+    readonly FlowLayoutPanel footer = NewPanel(FlowDirection.LeftToRight);
+    readonly Label statusLabel = new(); // covers the whole header row while a warning shows
     readonly Label handle = new();
-    readonly NoFocusButton modeButton;
+    readonly TextBox searchBox = new();
+    readonly Label noMatches = new();
+    readonly NoFocusButton[] commandButtons = new NoFocusButton[ResultPager.PageSize];
+    readonly NoFocusButton modeButton, clipButton, prevButton, nextButton;
+    readonly Label pageLabel = new();
     readonly Timer statusTimer = new() { Interval = 2500 };
     readonly Timer uiTimer = new() { Interval = 300 };
     readonly TextSender sender;
+    readonly ResultPager pager = new();
 
+    IReadOnlyList<CommandEntry> commands = Array.Empty<CommandEntry>();
     string? status;
     Point dragMouseStart, dragFormStart;
 
@@ -64,14 +79,15 @@ public sealed class PanelForm : Form
         Controls.Add(statusLabel);
         root.Controls.Add(header);
         root.Controls.Add(body);
+        root.Controls.Add(footer);
 
-        // Header: drag handle + small buttons
+        // ----- Header: drag handle, search box, small buttons -----
         handle.Text = Title;
         handle.ForeColor = HeaderText;
         handle.AutoSize = false;
         handle.AutoEllipsis = true;
         handle.TextAlign = ContentAlignment.MiddleLeft;
-        handle.Size = new Size(settings.Width - HeaderButtonsWidth, 28);
+        handle.Size = new Size(HandleWidth, 28);
         handle.Margin = new Padding(2);
         handle.Cursor = Cursors.SizeAll;
         tooltip.SetToolTip(handle, "Drag to move");
@@ -85,16 +101,67 @@ public sealed class PanelForm : Form
         };
         header.Controls.Add(handle);
 
+        searchBox.BorderStyle = BorderStyle.FixedSingle;
+        searchBox.BackColor = SearchBack;
+        searchBox.ForeColor = Color.White;
+        searchBox.Margin = new Padding(2, 4, 2, 2);
+        tooltip.SetToolTip(searchBox, "Search: every word must appear in the name or the command");
+        searchBox.TextChanged += (_, _) => RefreshResults();
+        header.Controls.Add(searchBox);
+
         modeButton = AddHeaderButton("", 72,
             "Send mode (click to switch)\nType: types character by character, no clipboard needed\nPaste: puts it on the clipboard and presses Ctrl+V",
             () => { sender.Mode = sender.Mode == SendMode.Type ? SendMode.Paste : SendMode.Type; UpdateModeLabel(); });
         AddHeaderButton("✎", 26, "Edit commands (Notepad)", EditCommands);
         AddHeaderButton("↻", 26, "Reload (after saving your changes)", Reload);
-        AddHeaderButton("–", 26, "Collapse / expand", () => body.Visible = !body.Visible);
+        AddHeaderButton("–", 26, "Collapse / expand", () => body.Visible = footer.Visible = !body.Visible);
         AddHeaderButton("✕", 26, "Close", Close);
         UpdateModeLabel();
 
-        RebuildCommands();
+        // ----- Body: 10 command buttons, reused on every page (2 columns × 5 rows, left column first) -----
+        body.WrapContents = true;
+        body.AutoSize = false;
+        body.MouseWheel += OnWheel;
+
+        noMatches.Text = "No matches";
+        noMatches.ForeColor = Color.Gray;
+        noMatches.AutoSize = false;
+        noMatches.TextAlign = ContentAlignment.MiddleCenter;
+        noMatches.Margin = new Padding(0);
+        noMatches.MouseWheel += OnWheel;
+        body.Controls.Add(noMatches);
+
+        for (var i = 0; i < commandButtons.Length; i++)
+        {
+            var b = new NoFocusButton("", settings.Width);
+            b.Click += (_, _) => { if (b.Tag is CommandEntry e) SendText(e.Text); };
+            b.MouseWheel += OnWheel;
+            commandButtons[i] = b;
+            body.Controls.Add(b);
+        }
+
+        // ----- Footer: Type clipboard + pager -----
+        clipButton = new NoFocusButton("Type clipboard", settings.Width) { BackColor = ClipboardBack };
+        tooltip.SetToolTip(clipButton, "Types the text on your local clipboard into the active window");
+        clipButton.Click += (_, _) => TypeClipboard();
+        footer.Controls.Add(clipButton);
+
+        prevButton = new NoFocusButton("‹", 26);
+        prevButton.Click += (_, _) => { pager.ChangePage(-1); RenderPage(); };
+        footer.Controls.Add(prevButton);
+
+        pageLabel.ForeColor = HeaderText;
+        pageLabel.AutoSize = false;
+        pageLabel.TextAlign = ContentAlignment.MiddleCenter;
+        pageLabel.Margin = new Padding(2);
+        footer.Controls.Add(pageLabel);
+
+        nextButton = new NoFocusButton("›", 26);
+        nextButton.Click += (_, _) => { pager.ChangePage(1); RenderPage(); };
+        footer.Controls.Add(nextButton);
+
+        ApplyWidth();
+        LoadCommands();
 
         statusTimer.Tick += (_, _) => HideStatus();
         uiTimer.Tick += (_, _) =>
@@ -137,57 +204,88 @@ public sealed class PanelForm : Form
         Process.Start("notepad.exe", "\"" + path + "\"");
     }
 
-    /// <summary>Re-reads commands.txt and settings.ini in place. The panel stays where it is.</summary>
-    void Reload()
+    /// <summary>Re-reads commands.txt and settings.ini in place. The panel stays where it is, the search is kept.</summary>
+    internal void Reload()
     {
         settings = Settings.Load(baseDir);
         sender.Mode = settings.Mode;
         sender.Delay = settings.Delay;
         UpdateModeLabel();
-        handle.Width = settings.Width - HeaderButtonsWidth;
-        RebuildCommands();
+        ApplyWidth();
+        LoadCommands();
     }
 
-    void RebuildCommands()
+    /// <summary>Sizes everything from Width, which is the width of one column.</summary>
+    void ApplyWidth()
     {
-        while (body.Controls.Count > 0) body.Controls[0].Dispose();
-        body.AutoScroll = false;
-        body.AutoSize = true;
+        var w = settings.Width;
+        var inner = 2 * (w + 4); // two columns, each a button plus its margin
+        searchBox.Width = inner - (HandleWidth + 4) - HeaderButtonsWidth - 4;
+        body.Size = new Size(inner, Rows * RowHeight);
+        noMatches.Size = body.Size;
+        foreach (var b in commandButtons) b.Width = w;
+        clipButton.Width = w;
+        pageLabel.Size = new Size(w - 60, 28); // footer: clip (w+4) + ‹ (30) + label + › (30) = inner
+    }
 
-        foreach (var c in CommandFile.Load(baseDir))
+    void LoadCommands()
+    {
+        commands = CommandFile.Load(baseDir);
+        RefreshResults();
+    }
+
+    void RefreshResults()
+    {
+        pager.SetResults(CommandSearch.Filter(commands, searchBox.Text));
+        RenderPage();
+    }
+
+    void RenderPage()
+    {
+        var page = pager.CurrentPage;
+        for (var i = 0; i < commandButtons.Length; i++)
         {
-            var text = c.Text;
-            var b = new NoFocusButton(c.Name, settings.Width);
-            tooltip.SetToolTip(b, text);
-            b.Click += (_, _) => SendText(text);
-            body.Controls.Add(b);
+            var b = commandButtons[i];
+            if (i < page.Count)
+            {
+                b.Text = page[i].Name;
+                b.Tag = page[i];
+                b.BackColor = i == pager.SelectedOnPage ? SelectedBack : NoFocusButton.DefaultBack;
+                tooltip.SetToolTip(b, page[i].Text);
+                b.Visible = true;
+            }
+            else
+            {
+                b.Tag = null;
+                tooltip.SetToolTip(b, null);
+                b.Visible = false;
+            }
         }
-
-        var clip = new NoFocusButton("Type clipboard", settings.Width) { BackColor = ClipboardBack };
-        tooltip.SetToolTip(clip, "Types the text on your local clipboard into the active window");
-        clip.Click += (_, _) => TypeClipboard();
-        body.Controls.Add(clip);
-
-        LimitToScreenHeight();
+        noMatches.Visible = page.Count == 0 && searchBox.Text.Trim().Length > 0;
+        pageLabel.Text = pager.PageLabel;
+        prevButton.Enabled = pager.Page > 0;
+        nextButton.Enabled = pager.Page < pager.PageCount - 1;
     }
 
-    /// <summary>A long list stops the panel at the screen height and scrolls instead.</summary>
-    void LimitToScreenHeight()
+    void OnWheel(object? s, MouseEventArgs e)
     {
-        var maxHeight = Screen.FromControl(this).WorkingArea.Height - header.PreferredSize.Height - 40;
-        var size = body.PreferredSize;
-        if (size.Height <= maxHeight) return;
-
-        var scrollBar = SystemInformation.VerticalScrollBarWidth;
-        foreach (Control b in body.Controls) b.Width -= scrollBar; // make room so the panel keeps its width
-        body.AutoSize = false;
-        body.AutoScroll = true;
-        body.Size = new Size(size.Width, maxHeight);
+        pager.ChangePage(e.Delta > 0 ? -1 : 1);
+        RenderPage();
     }
 
-    /// <summary>For tests: is the current status message shown without being cut off?</summary>
+    // ----- For tests -----
+
+    /// <summary>Is the current status message shown without being cut off?</summary>
     internal bool StatusFits => status != null
         && TextRenderer.MeasureText(statusLabel.Text, statusLabel.Font).Width <= statusLabel.Width;
+
+    internal bool TitleFits => TextRenderer.MeasureText(Title, handle.Font).Width <= handle.Width;
+    internal Size PanelPreferredSize => GetPreferredSize(Size.Empty);
+    internal string PageLabelText => pageLabel.Text;
+    internal string[] VisibleCommandNames => commandButtons.Where(b => b.Tag != null).Select(b => b.Text).ToArray();
+    internal void SetSearchText(string text) => searchBox.Text = text;
+
+    // ----- Sending -----
 
     void SendText(string text) => sender.Send(text);
 
@@ -205,7 +303,7 @@ public sealed class PanelForm : Form
         if (handle.Text != text) handle.Text = text;
     }
 
-    NoFocusButton AddHeaderButton(string text, int width, string tip, System.Action onClick)
+    NoFocusButton AddHeaderButton(string text, int width, string tip, Action onClick)
     {
         var b = new NoFocusButton(text, width);
         tooltip.SetToolTip(b, tip);
@@ -223,7 +321,7 @@ public sealed class PanelForm : Form
         Margin = new Padding(0),
     };
 
-    protected override void OnLoad(System.EventArgs e)
+    protected override void OnLoad(EventArgs e)
     {
         base.OnLoad(e);
         var area = Screen.PrimaryScreen.WorkingArea;
@@ -248,7 +346,7 @@ public sealed class PanelForm : Form
     {
         if (m.Msg == NativeMethods.WM_MOUSEACTIVATE)
         {
-            m.Result = (System.IntPtr)NativeMethods.MA_NOACTIVATE;
+            m.Result = (IntPtr)NativeMethods.MA_NOACTIVATE;
             return;
         }
         base.WndProc(ref m);
