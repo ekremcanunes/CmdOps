@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!-- .NET Framework 4.8 ships with Windows 10/11, so the exe runs without installing anything. -->
+    <TargetFramework>net48</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <RootNamespace>CmdOps</RootNamespace>
+    <AssemblyName>CmdOps</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The example command list sits next to the exe, where the app looks for it. -->
+    <None Include="..\..\commands.example.txt" Link="commands.example.txt" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>
