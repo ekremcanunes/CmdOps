@@ -1,0 +1,33 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+
+namespace CmdOps;
+
+/// <summary>Full-text search over the command list.</summary>
+public static class CommandSearch
+{
+    /// <summary>
+    /// Every word of the query must appear in the button name or in the command (case-insensitive,
+    /// independent of the Windows language). Commands whose name holds all the words come first;
+    /// within each group the file order is kept. An empty query returns the whole list.
+    /// </summary>
+    public static IReadOnlyList<CommandEntry> Filter(IReadOnlyList<CommandEntry> all, string? query)
+    {
+        var words = (query ?? "").Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length == 0) return all;
+
+        var nameMatches = new List<CommandEntry>();
+        var otherMatches = new List<CommandEntry>();
+        foreach (var e in all)
+        {
+            if (words.All(w => Contains(e.Name, w))) nameMatches.Add(e);
+            else if (words.All(w => Contains(e.Name, w) || Contains(e.Text, w))) otherMatches.Add(e);
+        }
+        nameMatches.AddRange(otherMatches);
+        return nameMatches;
+    }
+
+    // Ordinal: under Turkish culture "LIST".ToLower() is "lıst", which would miss "list".
+    static bool Contains(string text, string word) => text.IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0;
+}
