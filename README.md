@@ -125,6 +125,17 @@ Don't put passwords in the command list. It's a plain text file.
 - Paste mode only restores text on the clipboard. Images and files that were there get lost.
 - Long commands take a moment in type mode. You can't start another one until it's done, and there's no way to stop one halfway.
 
+## Tech stack
+
+- **Language:** C#
+- **Platform:** .NET Framework 4.8
+- **UI:** WinForms
+- **System access:** Win32 API (`user32.dll`)
+- **Build:** `dotnet build`
+- **Tests:** xUnit, 74 tests
+- **Data:** `commands.txt` holds the commands, `settings.ini` holds the settings
+- **Runtime packages:** none
+
 ## Development
 
 ```
