@@ -29,5 +29,10 @@ public static class CommandSearch
     }
 
     // Ordinal: under Turkish culture "LIST".ToLower() is "lıst", which would miss "list".
-    static bool Contains(string text, string word) => text.IndexOf(word, StringComparison.OrdinalIgnoreCase) >= 0;
+    // But OrdinalIgnoreCase only folds ASCII letters, so Turkish İ and ı are folded to i first:
+    // "LİST" (CapsLock on a Turkish keyboard) finds "list", and "izin" finds "İzinler".
+    static bool Contains(string text, string word)
+        => FoldTurkishI(text).IndexOf(FoldTurkishI(word), StringComparison.OrdinalIgnoreCase) >= 0;
+
+    static string FoldTurkishI(string s) => s.Replace('İ', 'i').Replace('ı', 'i');
 }

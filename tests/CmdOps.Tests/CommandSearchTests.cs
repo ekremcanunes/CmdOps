@@ -63,4 +63,23 @@ public class CommandSearchTests
         }
         finally { CultureInfo.CurrentCulture = old; }
     }
+
+    // Turkish dotted/dotless i: OrdinalIgnoreCase alone only folds ASCII, so these used to find nothing.
+    [Theory]
+    [InlineData("tr-TR", "LİST", "list files")]     // CapsLock on a Turkish keyboard
+    [InlineData("tr-TR", "izin", "İzinler")]        // Turkish button name with İ
+    [InlineData("tr-TR", "KULLANIM", "Kullanım")]   // Turkish button name with ı
+    [InlineData("tr-TR", "kullanim", "Kullanım")]
+    [InlineData("", "LİST", "list files")]          // invariant culture
+    [InlineData("", "izin", "İzinler")]
+    public void Filter_TurkishDottedAndDotlessI_Match(string culture, string query, string name)
+    {
+        var old = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = new CultureInfo(culture);
+            Assert.Equal(new[] { name }, Names(CommandSearch.Filter(new[] { E(name, "echo"), E("other", "x") }, query)));
+        }
+        finally { CultureInfo.CurrentCulture = old; }
+    }
 }
