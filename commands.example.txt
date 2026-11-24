@@ -1,0 +1,9 @@
+# CmdOps commands - one per line:  Button name = command
+# Everything after the first "=" is sent exactly as written. No escaping needed.
+# A trailing space is kept (see "Follow logs"), so the cursor waits where you type the next word.
+# Lines starting with # are ignored. Save, then click the reload button on the panel.
+
+Disk usage = df -h
+Containers = docker ps --format '{{.Names}}: {{.Status}}'
+Container IPs = docker inspect -f '{{.Name}} {{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' $(docker ps -q)
+Follow logs = docker logs -f --tail 100 

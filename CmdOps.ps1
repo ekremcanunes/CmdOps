@@ -2,16 +2,12 @@
 # Click a button and the command is typed into the active window (local terminal, VDI, RDP).
 # It never presses Enter and never listens to the keyboard; it only reacts to clicks on its own buttons.
 # Start it by double-clicking CmdOps.bat.
-param([int]$X = -1, [int]$Y = -1)
+param([int]$X, [int]$Y)
+# Only set on reload. Checked by "was it passed?", not by value: a monitor left of the primary has negative X.
+$HasPosition = $PSBoundParameters.ContainsKey('X') -and $PSBoundParameters.ContainsKey('Y')
 
-# ===== COMMANDS - one per line:  Button name = command   (lines starting with # are ignored) =====
-# Everything after the first "=" is sent exactly as written. No escaping needed.
-$Commands = @'
-Disk usage = df -h
-Containers = docker ps --format '{{.Names}}: {{.Status}}'
-Container IPs = docker inspect -f '{{.Name}} {{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' $(docker ps -q)
-Follow logs = docker logs -f --tail 100
-'@
+# Commands live in commands.txt next to this script (your own list, not tracked by git).
+# If it doesn't exist yet, commands.example.txt is used. The edit button creates commands.txt from it.
 
 # ===== SETTINGS =====
 $Mode  = 'Type'   # 'Type': types character by character, no clipboard needed | 'Paste': clipboard + Ctrl+V
@@ -19,7 +15,9 @@ $Delay = 5        # delay between characters in Type mode (ms). Raise it if your
 $Width = 280      # panel width in pixels
 
 # ---------------------------------------------------------------------------------------------
-$ScriptPath = $PSCommandPath
+$ScriptPath  = $PSCommandPath
+$CommandFile = Join-Path $PSScriptRoot 'commands.txt'
+$ExampleFile = Join-Path $PSScriptRoot 'commands.example.txt'
 $mutex = New-Object System.Threading.Mutex($false, 'Local\CmdOps')
 if (-not $mutex.WaitOne(0)) { exit }   # already running
 
@@ -77,13 +75,26 @@ public static class CmdOpsKeyboard {
         }
     }
 
+    // Types on a background thread so the panel stays responsive. Busy is true until it's done.
+    // No callback into PowerShell here: a script block run from another thread can crash the process.
+    static volatile bool busy;
+    public static bool Busy { get { return busy; } }
+    public static void TypeAsync(string text, int delay) {
+        busy = true;
+        Thread t = new Thread(() => { try { Type(text, delay); } finally { busy = false; } });
+        t.IsBackground = true;
+        t.Start();
+    }
+
     public static void CtrlV() {
         Send(Key(0x11, 0, 0), Key(0x56, 0, 0), Key(0x56, 0, 2), Key(0x11, 0, 2));
     }
 }
 '@
 
-# Parse the command list
+# Read and parse the command list. UTF8 here reads the file correctly with or without a BOM.
+$source = if (Test-Path $CommandFile) { $CommandFile } elseif (Test-Path $ExampleFile) { $ExampleFile }
+$Commands = if ($source) { [IO.File]::ReadAllText($source, [Text.Encoding]::UTF8) } else { '' }
 $list = foreach ($line in $Commands -split "`r?`n") {
     if (-not $line.Trim() -or $line.Trim().StartsWith('#')) { continue }
     $s = $line.TrimStart()
@@ -92,15 +103,40 @@ $list = foreach ($line in $Commands -split "`r?`n") {
     [pscustomobject]@{ Name = $s.Substring(0, $i).Trim(); Command = $s.Substring($i + 1).TrimStart() }
 }
 
+# Short message in the header (instead of a MessageBox, which would take focus from the terminal)
+$statusTimer = New-Object Windows.Forms.Timer
+$statusTimer.Interval = 2500
+$statusTimer.Add_Tick({ $statusTimer.Stop(); $script:status = $null })
+function Show-Status([string]$message) { $script:status = $message; $statusTimer.Stop(); $statusTimer.Start() }
+
+# Clipboard calls throw if another app holds the clipboard. These retry 10 times, 50 ms apart.
+function Get-ClipboardText {
+    try { if ([Windows.Forms.Clipboard]::ContainsText()) { return [Windows.Forms.Clipboard]::GetText() } }
+    catch { Show-Status 'Clipboard busy'; throw }
+}
+function Set-ClipboardText([string]$text) {
+    try { [Windows.Forms.Clipboard]::SetDataObject($text, $true, 10, 50) } catch { Show-Status 'Clipboard busy'; throw }
+}
+
+# Paste mode: puts the old clipboard text back 500 ms later, giving the VDI client time to read it
+$restoreTimer = New-Object Windows.Forms.Timer
+$restoreTimer.Interval = 500
+$restoreTimer.Add_Tick({
+    $restoreTimer.Stop()
+    if ($script:oldClipboard) { try { Set-ClipboardText $script:oldClipboard } catch { } }
+})
+
 function Send-Text([string]$text) {
     if (-not $text) { return }
-    if ($script:Mode -eq 'Type') { [CmdOpsKeyboard]::Type($text, $Delay); return }
+    if ([CmdOpsKeyboard]::Busy -or $restoreTimer.Enabled) { return }   # still sending the previous one
+    if ($script:Mode -eq 'Type') { [CmdOpsKeyboard]::TypeAsync($text, $Delay); return }
     # Paste: keep the current clipboard text, paste the command, then put the old text back (text only)
-    $old = if ([Windows.Forms.Clipboard]::ContainsText()) { [Windows.Forms.Clipboard]::GetText() }
-    [Windows.Forms.Clipboard]::SetText($text)
+    try {
+        $script:oldClipboard = Get-ClipboardText
+        Set-ClipboardText $text
+    } catch { return }
     [CmdOpsKeyboard]::CtrlV()
-    Start-Sleep -Milliseconds 500   # give the VDI client time to read the clipboard
-    if ($old) { [Windows.Forms.Clipboard]::SetText($old) }
+    $restoreTimer.Start()
 }
 
 # ===== UI =====
@@ -148,7 +184,7 @@ $root.Controls.Add($body)
 # Header: drag handle + small buttons
 $handle = New-Object Windows.Forms.Label
 $handle.Text = '≡ CmdOps'; $handle.ForeColor = [Drawing.Color]::Gainsboro
-$handle.AutoSize = $false; $handle.TextAlign = 'MiddleLeft'
+$handle.AutoSize = $false; $handle.AutoEllipsis = $true; $handle.TextAlign = 'MiddleLeft'
 $handle.Size = New-Object Drawing.Size(($Width - 196), 28)
 $handle.Margin = New-Object Windows.Forms.Padding(2)
 $handle.Cursor = [Windows.Forms.Cursors]::SizeAll
@@ -170,7 +206,10 @@ $modeButton = New-Button '' 72 "Send mode (click to switch)`nType: types charact
 $headerItems = @(
     $handle,
     $modeButton,
-    (New-Button '✎' 26 'Edit commands (Notepad)' { Start-Process notepad.exe -ArgumentList "`"$ScriptPath`"" }),
+    (New-Button '✎' 26 'Edit commands (Notepad)' {
+        if (-not (Test-Path $CommandFile) -and (Test-Path $ExampleFile)) { Copy-Item $ExampleFile $CommandFile }
+        Start-Process notepad.exe -ArgumentList "`"$CommandFile`""
+    }),
     (New-Button '↻' 26 'Reload (after saving your changes)' { $script:position = $form.Location; $script:reload = $true; $form.Close() }),
     (New-Button '–' 26 'Collapse / expand' { $body.Visible = -not $body.Visible }),
     (New-Button '✕' 26 'Close' { $form.Close() })
@@ -183,19 +222,39 @@ foreach ($c in $list) {
     $b.Tag = $c.Command
     $body.Controls.Add($b)
 }
-$clip = New-Button 'Type clipboard' $Width 'Types the text on your local clipboard into the active window' { Send-Text ([Windows.Forms.Clipboard]::GetText()) }
+$clip = New-Button 'Type clipboard' $Width 'Types the text on your local clipboard into the active window' {
+    try { $text = Get-ClipboardText } catch { return }
+    Send-Text $text
+}
 $clip.BackColor = [Drawing.Color]::FromArgb(40, 70, 110)
 $body.Controls.Add($clip)
 
-# Semi-transparent when the mouse isn't over the panel
+# Long lists: keep the panel within the screen height and scroll the commands instead
+$screen = if ($HasPosition) { [Windows.Forms.Screen]::FromPoint((New-Object Drawing.Point($X, $Y))) } else { [Windows.Forms.Screen]::PrimaryScreen }
+$maxBodyHeight = $screen.WorkingArea.Height - $header.PreferredSize.Height - 40
+$bodySize = $body.PreferredSize
+if ($bodySize.Height -gt $maxBodyHeight) {
+    $scrollBar = [Windows.Forms.SystemInformation]::VerticalScrollBarWidth
+    foreach ($b in $body.Controls) { $b.Width -= $scrollBar }   # make room so the panel keeps its width
+    $body.AutoSize = $false
+    $body.AutoScroll = $true
+    $body.Size = New-Object Drawing.Size($bodySize.Width, $maxBodyHeight)
+}
+
+# Semi-transparent when the mouse isn't over the panel. The header shows a status while typing or on errors.
 $timer = New-Object Windows.Forms.Timer
 $timer.Interval = 300
-$timer.Add_Tick({ $form.Opacity = if ($form.Bounds.Contains([Windows.Forms.Cursor]::Position)) { 1 } else { 0.6 } })
+$timer.Add_Tick({
+    $form.Opacity = if ($form.Bounds.Contains([Windows.Forms.Cursor]::Position)) { 1 } else { 0.6 }
+    $text  = if ($script:status) { "⚠ $script:status" } elseif ([CmdOpsKeyboard]::Busy) { 'Typing…' } else { '≡ CmdOps' }
+    $color = if ($script:status) { [Drawing.Color]::Orange } else { [Drawing.Color]::Gainsboro }
+    if ($handle.Text -ne $text) { $handle.Text = $text; $handle.ForeColor = $color }
+})
 $timer.Start()
 
 # Start in the bottom-right corner (or where it was before a reload)
 $form.Add_Load({
-    if ($X -lt 0) {
+    if (-not $HasPosition) {
         $area = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
         $script:X = $area.Right - $form.Width - 12
         $script:Y = $area.Bottom - $form.Height - 12
