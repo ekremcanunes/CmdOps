@@ -112,7 +112,8 @@ public sealed class PanelForm : Form
         tooltip.SetToolTip(searchBox,
             "Search: every word must appear in the name or the command\n↑↓ select · Enter type it · PgUp/PgDn page · Esc clear");
         searchBox.TextChanged += (_, _) => RefreshResults();
-        searchBox.KeyDown += OnSearchKey;
+        searchBox.KeyDown += (_, e) => OnSearchKey(e, keyUp: false);
+        searchBox.KeyUp += (_, e) => OnSearchKey(e, keyUp: true);
         header.Controls.Add(searchBox);
 
         modeButton = AddHeaderButton("", 72,
@@ -294,20 +295,21 @@ public sealed class PanelForm : Form
 
     // ----- Search box keys (only while the search box has focus: no keyboard hook) -----
 
-    void OnSearchKey(object? s, KeyEventArgs e)
+    void OnSearchKey(KeyEventArgs e, bool keyUp)
     {
-        switch (e.KeyCode)
-        {
-            case Keys.Up: pager.MoveSelection(-1); RenderPage(); break;
-            case Keys.Down: pager.MoveSelection(1); RenderPage(); break;
-            case Keys.PageUp: pager.ChangePage(-1); RenderPage(); break;
-            case Keys.PageDown: pager.ChangePage(1); RenderPage(); break;
-            case Keys.Enter: if (pager.SelectedEntry is { } entry) SendText(entry.Text); break;
-            case Keys.Escape: searchBox.Text = ""; ReturnFocus(); break;
-            default: return; // ←/→ and typing stay in the box
-        }
+        if (!SearchKeys.IsOurs(e.KeyCode)) return; // ←/→ and typing stay in the box
         e.Handled = true;
         e.SuppressKeyPress = true; // no "ding" for Enter / Esc
+
+        switch (SearchKeys.Map(e.KeyCode, keyUp))
+        {
+            case SearchKeyAction.Up: pager.MoveSelection(-1); RenderPage(); break;
+            case SearchKeyAction.Down: pager.MoveSelection(1); RenderPage(); break;
+            case SearchKeyAction.PageUp: pager.ChangePage(-1); RenderPage(); break;
+            case SearchKeyAction.PageDown: pager.ChangePage(1); RenderPage(); break;
+            case SearchKeyAction.Send: if (pager.SelectedEntry is { } entry) SendText(entry.Text); break;
+            case SearchKeyAction.Clear: searchBox.Text = ""; ReturnFocus(); break;
+        }
     }
 
     // ----- Sending -----
@@ -320,9 +322,8 @@ public sealed class PanelForm : Form
     {
         if (pendingText != null || sender.IsBusy) return; // still sending the previous one
 
-        var panelIsForeground = NativeMethods.GetForegroundWindow() == Handle;
-        var targetExists = target != IntPtr.Zero && NativeMethods.IsWindow(target);
-        switch (FocusRules.Route(panelIsForeground, targetExists))
+        var foreground = NativeMethods.GetForegroundWindow();
+        switch (FocusRules.Route(foreground == Handle, IsUsable(target), IsUsable(foreground)))
         {
             case SendRoute.Direct:
                 sender.Send(text);
@@ -351,8 +352,14 @@ public sealed class PanelForm : Form
     /// <summary>Esc: back to the target without typing anything.</summary>
     void ReturnFocus()
     {
-        if (target != IntPtr.Zero && NativeMethods.IsWindow(target)) NativeMethods.SetForegroundWindow(target);
+        if (IsUsable(target)) NativeMethods.SetForegroundWindow(target);
     }
+
+    /// <summary>A window we may type into: it exists, and it isn't the desktop or the taskbar.</summary>
+    static bool IsUsable(IntPtr window)
+        => window != IntPtr.Zero
+        && NativeMethods.IsWindow(window)
+        && !FocusRules.IsShellWindow(NativeMethods.ClassNameOf(window));
 
     void TypeClipboard()
     {
@@ -421,11 +428,11 @@ public sealed class PanelForm : Form
     {
         if (m.Msg == NativeMethods.WM_MOUSEACTIVATE)
         {
-            if (IsOverSearchBox())
+            var busy = pendingText != null || sender.IsBusy;
+            if (FocusRules.ShouldActivate(IsOverSearchBox(), statusLabel.Visible, busy))
             {
                 // Remember who had focus before we take it: that's where commands go.
-                var foreground = NativeMethods.GetForegroundWindow();
-                if (foreground != Handle && foreground != IntPtr.Zero) target = foreground;
+                target = FocusRules.TargetAfterClick(NativeMethods.GetForegroundWindow(), Handle, target);
                 m.Result = (IntPtr)NativeMethods.MA_ACTIVATE;
                 BeginInvoke((Action)ActivateForSearch);
                 return;

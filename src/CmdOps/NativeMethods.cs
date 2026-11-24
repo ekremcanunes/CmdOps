@@ -68,4 +68,14 @@ internal static class NativeMethods
     [DllImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static extern bool IsWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder className, int maxCount);
+
+    /// <summary>The window's class name, e.g. "Progman" for the desktop. Empty if it can't be read.</summary>
+    public static string ClassNameOf(IntPtr hWnd)
+    {
+        var name = new System.Text.StringBuilder(256);
+        return GetClassName(hWnd, name, name.Capacity) > 0 ? name.ToString() : "";
+    }
 }
