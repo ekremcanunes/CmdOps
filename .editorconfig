@@ -4,10 +4,6 @@ root = true
 [*]
 charset = utf-8
 
-# Windows PowerShell 5.1 reads a .ps1 without a BOM as ANSI, which breaks non-ASCII characters.
-[*.ps1]
-charset = utf-8-bom
-
 # A trailing space in a command is intentional: the cursor stops there.
 [commands*.txt]
 trim_trailing_whitespace = false

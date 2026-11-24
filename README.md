@@ -8,7 +8,7 @@ CmdOps doesn't care about any of that. It just types.
 
 ## How to use it
 
-1. Double-click `CmdOps.bat`. The panel opens in the bottom-right corner.
+1. Run `CmdOps.exe`. The panel opens in the bottom-right corner.
 2. Click into your terminal or VDI window.
 3. Click a command on the panel.
 
@@ -16,9 +16,23 @@ The command gets typed out, but Enter is never pressed. You read it, then run it
 
 The **Type clipboard** button types out whatever is on your local clipboard. That comes in handy when the VDI has clipboard sharing turned off.
 
+## Getting the exe
+
+Build it with the .NET SDK (8 or later):
+
+```
+dotnet build -c Release
+```
+
+Everything you need ends up in `src/CmdOps/bin/Release/net48/`: `CmdOps.exe`, `CmdOps.exe.config` and `commands.example.txt`. Copy those three files to any folder you can write to and run the exe from there.
+
+The exe targets .NET Framework 4.8, which ships with Windows 10 and 11, so the machine you run it on doesn't need anything installed. The SDK is only needed to build it.
+
+The exe isn't signed, so Windows SmartScreen may warn you the first time you run it. Click **More info**, then **Run anyway**.
+
 ## Adding your own commands
 
-Your commands live in `commands.txt`, next to the script. Click ✎ on the panel to open it in Notepad. The first time, it's created as a copy of `commands.example.txt`. Until then, the panel shows the example commands.
+Your commands live in `commands.txt`, next to `CmdOps.exe`. Click ✎ on the panel to open it in Notepad. The first time, it's created as a copy of `commands.example.txt`. Until then, the panel shows the example commands.
 
 `commands.txt` is in `.gitignore`, so your list stays yours and `git pull` never touches it.
 
@@ -38,17 +52,25 @@ If the list gets taller than your screen, the panel stops growing and the comman
 
 ## Settings
 
-Three variables near the top of `CmdOps.ps1` (open it in any editor):
+Create a `settings.ini` next to `CmdOps.exe` if you want to change the defaults:
 
-- `$Mode` sets how text is sent. `Type` (the default) types it character by character. `Paste` puts it on the clipboard and presses Ctrl+V instead.
-- `$Delay` is the delay between characters in ms, 5 by default. If your VDI drops characters, try 15.
-- `$Width` is the panel width in pixels.
+```
+Mode = Type      # Type or Paste
+Delay = 5        # ms between characters in Type mode (0 to 1000)
+Width = 280      # panel width in pixels (240 to 2000)
+```
 
-You can also switch the mode with the Type/Paste button on the panel.
+- `Mode` sets how text is sent. `Type` (the default) types it character by character. `Paste` puts it on the clipboard and presses Ctrl+V instead.
+- `Delay` is the delay between characters. If your VDI drops characters, try 15.
+- `Width` is the panel width.
+
+Everything after `#` is a comment. A missing file, or a value that isn't valid, falls back to the default. Hit ↻ after editing it.
+
+You can also switch the mode with the Type/Paste button on the panel. That lasts until you close the panel or hit ↻.
 
 ## How it works
 
-It's a single PowerShell script with a bit of inline C#. Nothing gets installed: it runs on Windows PowerShell 5.1 and WinForms, both of which ship with Windows.
+It's a small C# WinForms app on .NET Framework 4.8.
 
 The panel never takes focus. It's a `WS_EX_NOACTIVATE` window that also answers `WM_MOUSEACTIVATE` with `MA_NOACTIVATE`, and its buttons can't be focused either. So when you click it, your terminal or VDI window stays active. Dragging is handled by hand for the same reason, since the usual title-bar drag would activate the window.
 
@@ -65,7 +87,6 @@ If a client doesn't handle Unicode input well, the paste mode is the fallback. I
 - **No keyboard hooks.** It never listens to your keystrokes. The only input it reacts to is clicks on its own buttons.
 - **No network access.** The only file it ever writes is `commands.txt`, once, when you first click ✎.
 - **No autostart.** It only runs when you launch it.
-- **`-ExecutionPolicy Bypass` in the launcher** only applies to that one PowerShell process. Your system policy stays as it is.
 
 Don't put passwords in the command list. It's a plain text file.
 
@@ -74,7 +95,17 @@ Don't put passwords in the command list. It's a plain text file.
 - It can't type into windows running as administrator, because Windows blocks that. Run the panel as admin too if you need it.
 - Paste mode only restores text on the clipboard. Images and files that were there get lost.
 - Long commands take a moment in type mode. You can't start another one until it's done, and there's no way to stop one halfway.
+- If the panel sits at the bottom of the screen and you add commands, it grows downwards after ↻. Drag it up.
+
+## Development
+
+```
+dotnet test
+```
+
+- `src/CmdOps/` is the app. The window is in `PanelForm.cs`, sending text in `Keyboard.cs` and `TextSender.cs`.
+- `tests/CmdOps.Tests/` has xUnit tests for parsing the command list, the settings and the typed text.
 
 ## Requirements
 
-Windows 10 or 11. That's it.
+Windows 10 or 11. To build it, the .NET SDK 8 or later.
