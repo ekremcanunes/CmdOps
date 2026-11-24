@@ -1,0 +1,190 @@
+using System.Drawing;
+using System.Windows.Forms;
+
+namespace CmdOps;
+
+/// <summary>
+/// The always-on-top panel. It never activates when clicked (WS_EX_NOACTIVATE + MA_NOACTIVATE, and its
+/// buttons can't take focus), so the terminal or VDI window you were typing in stays active.
+/// </summary>
+public sealed class PanelForm : Form
+{
+    static readonly Color PanelBack = Color.FromArgb(30, 30, 30);
+    static readonly Color ClipboardBack = Color.FromArgb(40, 70, 110);
+    static readonly Color HeaderText = Color.Gainsboro;
+    static readonly Color WarningText = Color.Orange;
+    const string Title = "≡ CmdOps";
+    const int HeaderButtonsWidth = 196; // mode (72) + 4 small buttons (26) + margins
+
+    readonly string baseDir;
+    readonly Settings settings;
+    readonly ToolTip tooltip = new() { ShowAlways = true };
+    readonly FlowLayoutPanel header = NewPanel(FlowDirection.LeftToRight);
+    readonly FlowLayoutPanel body = NewPanel(FlowDirection.TopDown);
+    readonly Label handle = new();
+    readonly NoFocusButton modeButton;
+    readonly Timer statusTimer = new() { Interval = 2500 };
+    readonly Timer uiTimer = new() { Interval = 300 };
+
+    SendMode mode;
+    string? status;
+    Point dragMouseStart, dragFormStart;
+
+    public PanelForm(string baseDir, Settings settings)
+    {
+        this.baseDir = baseDir;
+        this.settings = settings;
+        mode = settings.Mode;
+
+        Text = "CmdOps";
+        FormBorderStyle = FormBorderStyle.None;
+        ShowInTaskbar = false;
+        StartPosition = FormStartPosition.Manual;
+        BackColor = PanelBack;
+        AutoSize = true;
+        AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        Padding = new Padding(4);
+        Font = new Font("Segoe UI", 9f);
+
+        var root = NewPanel(FlowDirection.TopDown);
+        Controls.Add(root);
+        root.Controls.Add(header);
+        root.Controls.Add(body);
+
+        // Header: drag handle + small buttons
+        handle.Text = Title;
+        handle.ForeColor = HeaderText;
+        handle.AutoSize = false;
+        handle.AutoEllipsis = true;
+        handle.TextAlign = ContentAlignment.MiddleLeft;
+        handle.Size = new Size(settings.Width - HeaderButtonsWidth, 28);
+        handle.Margin = new Padding(2);
+        handle.Cursor = Cursors.SizeAll;
+        tooltip.SetToolTip(handle, "Drag to move");
+        handle.MouseDown += (_, _) => { dragMouseStart = Cursor.Position; dragFormStart = Location; };
+        handle.MouseMove += (_, e) =>
+        {
+            // Moved by hand: the usual title-bar drag would activate the window.
+            if (e.Button != MouseButtons.Left) return;
+            var p = Cursor.Position;
+            Location = new Point(dragFormStart.X + p.X - dragMouseStart.X, dragFormStart.Y + p.Y - dragMouseStart.Y);
+        };
+        header.Controls.Add(handle);
+
+        modeButton = AddHeaderButton("", 72,
+            "Send mode (click to switch)\nType: types character by character, no clipboard needed\nPaste: puts it on the clipboard and presses Ctrl+V",
+            () => { mode = mode == SendMode.Type ? SendMode.Paste : SendMode.Type; UpdateModeLabel(); });
+        AddHeaderButton("✎", 26, "Edit commands (Notepad)", () => { });                  // Task 5
+        AddHeaderButton("↻", 26, "Reload (after saving your changes)", () => { });       // Task 5
+        AddHeaderButton("–", 26, "Collapse / expand", () => body.Visible = !body.Visible);
+        AddHeaderButton("✕", 26, "Close", Close);
+        UpdateModeLabel();
+
+        RebuildCommands();
+
+        statusTimer.Tick += (_, _) => { statusTimer.Stop(); status = null; };
+        uiTimer.Tick += (_, _) => UpdateHeader();
+        uiTimer.Start();
+    }
+
+    /// <summary>Shows a short warning in the header for 2.5 s (a MessageBox would take focus from the terminal).</summary>
+    public void ShowStatus(string message)
+    {
+        status = message;
+        statusTimer.Stop();
+        statusTimer.Start();
+        UpdateHeader();
+    }
+
+    void RebuildCommands()
+    {
+        while (body.Controls.Count > 0) body.Controls[0].Dispose();
+
+        foreach (var c in CommandFile.Load(baseDir))
+        {
+            var text = c.Text;
+            var b = new NoFocusButton(c.Name, settings.Width);
+            tooltip.SetToolTip(b, text);
+            b.Click += (_, _) => SendText(text);
+            body.Controls.Add(b);
+        }
+
+        var clip = new NoFocusButton("Type clipboard", settings.Width) { BackColor = ClipboardBack };
+        tooltip.SetToolTip(clip, "Types the text on your local clipboard into the active window");
+        clip.Click += (_, _) => TypeClipboard();
+        body.Controls.Add(clip);
+    }
+
+    void SendText(string text) { }   // Task 4
+    void TypeClipboard() { }         // Task 4
+
+    void UpdateModeLabel() => modeButton.Text = mode.ToString();
+
+    void UpdateHeader()
+    {
+        var text = status != null ? "⚠ " + status : Title;
+        if (handle.Text == text) return;
+        handle.Text = text;
+        handle.ForeColor = status != null ? WarningText : HeaderText;
+    }
+
+    NoFocusButton AddHeaderButton(string text, int width, string tip, System.Action onClick)
+    {
+        var b = new NoFocusButton(text, width);
+        tooltip.SetToolTip(b, tip);
+        b.Click += (_, _) => onClick();
+        header.Controls.Add(b);
+        return b;
+    }
+
+    static FlowLayoutPanel NewPanel(FlowDirection direction) => new()
+    {
+        FlowDirection = direction,
+        WrapContents = false,
+        AutoSize = true,
+        AutoSizeMode = AutoSizeMode.GrowAndShrink,
+        Margin = new Padding(0),
+    };
+
+    protected override void OnLoad(System.EventArgs e)
+    {
+        base.OnLoad(e);
+        var area = Screen.PrimaryScreen.WorkingArea;
+        Location = new Point(area.Right - Width - 12, area.Bottom - Height - 12);
+    }
+
+    // ----- Never take focus -----
+
+    protected override bool ShowWithoutActivation => true;
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var cp = base.CreateParams;
+            cp.ExStyle |= NativeMethods.WS_EX_NOACTIVATE | NativeMethods.WS_EX_TOOLWINDOW | NativeMethods.WS_EX_TOPMOST;
+            return cp;
+        }
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        if (m.Msg == NativeMethods.WM_MOUSEACTIVATE)
+        {
+            m.Result = (System.IntPtr)NativeMethods.MA_NOACTIVATE;
+            return;
+        }
+        base.WndProc(ref m);
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            uiTimer.Dispose();
+            statusTimer.Dispose();
+            tooltip.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+}
