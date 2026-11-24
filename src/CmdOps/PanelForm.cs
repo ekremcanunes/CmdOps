@@ -25,8 +25,8 @@ public sealed class PanelForm : Form
     readonly NoFocusButton modeButton;
     readonly Timer statusTimer = new() { Interval = 2500 };
     readonly Timer uiTimer = new() { Interval = 300 };
+    readonly TextSender sender;
 
-    SendMode mode;
     string? status;
     Point dragMouseStart, dragFormStart;
 
@@ -34,7 +34,7 @@ public sealed class PanelForm : Form
     {
         this.baseDir = baseDir;
         this.settings = settings;
-        mode = settings.Mode;
+        sender = new TextSender(ShowStatus) { Mode = settings.Mode, Delay = settings.Delay };
 
         Text = "CmdOps";
         FormBorderStyle = FormBorderStyle.None;
@@ -73,7 +73,7 @@ public sealed class PanelForm : Form
 
         modeButton = AddHeaderButton("", 72,
             "Send mode (click to switch)\nType: types character by character, no clipboard needed\nPaste: puts it on the clipboard and presses Ctrl+V",
-            () => { mode = mode == SendMode.Type ? SendMode.Paste : SendMode.Type; UpdateModeLabel(); });
+            () => { sender.Mode = sender.Mode == SendMode.Type ? SendMode.Paste : SendMode.Type; UpdateModeLabel(); });
         AddHeaderButton("✎", 26, "Edit commands (Notepad)", () => { });                  // Task 5
         AddHeaderButton("↻", 26, "Reload (after saving your changes)", () => { });       // Task 5
         AddHeaderButton("–", 26, "Collapse / expand", () => body.Visible = !body.Visible);
@@ -115,14 +115,19 @@ public sealed class PanelForm : Form
         body.Controls.Add(clip);
     }
 
-    void SendText(string text) { }   // Task 4
-    void TypeClipboard() { }         // Task 4
+    void SendText(string text) => sender.Send(text);
 
-    void UpdateModeLabel() => modeButton.Text = mode.ToString();
+    void TypeClipboard()
+    {
+        if (!ClipboardHelper.TryGetText(out var text)) ShowStatus("Clipboard busy");
+        else if (text != null) SendText(text);
+    }
+
+    void UpdateModeLabel() => modeButton.Text = sender.Mode.ToString();
 
     void UpdateHeader()
     {
-        var text = status != null ? "⚠ " + status : Title;
+        var text = status != null ? "⚠ " + status : Keyboard.Busy ? "Typing…" : Title;
         if (handle.Text == text) return;
         handle.Text = text;
         handle.ForeColor = status != null ? WarningText : HeaderText;
@@ -183,6 +188,7 @@ public sealed class PanelForm : Form
         {
             uiTimer.Dispose();
             statusTimer.Dispose();
+            sender.Dispose();
             tooltip.Dispose();
         }
         base.Dispose(disposing);
