@@ -1,4 +1,7 @@
+using System;
+using System.Diagnostics;
 using System.Drawing;
+using System.IO;
 using System.Windows.Forms;
 
 namespace CmdOps;
@@ -17,7 +20,7 @@ public sealed class PanelForm : Form
     const int HeaderButtonsWidth = 196; // mode (72) + 4 small buttons (26) + margins
 
     readonly string baseDir;
-    readonly Settings settings;
+    Settings settings; // re-read on reload
     readonly ToolTip tooltip = new() { ShowAlways = true };
     readonly FlowLayoutPanel header = NewPanel(FlowDirection.LeftToRight);
     readonly FlowLayoutPanel body = NewPanel(FlowDirection.TopDown);
@@ -74,8 +77,8 @@ public sealed class PanelForm : Form
         modeButton = AddHeaderButton("", 72,
             "Send mode (click to switch)\nType: types character by character, no clipboard needed\nPaste: puts it on the clipboard and presses Ctrl+V",
             () => { sender.Mode = sender.Mode == SendMode.Type ? SendMode.Paste : SendMode.Type; UpdateModeLabel(); });
-        AddHeaderButton("✎", 26, "Edit commands (Notepad)", () => { });                  // Task 5
-        AddHeaderButton("↻", 26, "Reload (after saving your changes)", () => { });       // Task 5
+        AddHeaderButton("✎", 26, "Edit commands (Notepad)", EditCommands);
+        AddHeaderButton("↻", 26, "Reload (after saving your changes)", Reload);
         AddHeaderButton("–", 26, "Collapse / expand", () => body.Visible = !body.Visible);
         AddHeaderButton("✕", 26, "Close", Close);
         UpdateModeLabel();
@@ -83,7 +86,11 @@ public sealed class PanelForm : Form
         RebuildCommands();
 
         statusTimer.Tick += (_, _) => { statusTimer.Stop(); status = null; };
-        uiTimer.Tick += (_, _) => UpdateHeader();
+        uiTimer.Tick += (_, _) =>
+        {
+            Opacity = Bounds.Contains(Cursor.Position) ? 1 : 0.6; // fades when the mouse is elsewhere
+            UpdateHeader();
+        };
         uiTimer.Start();
     }
 
@@ -96,9 +103,34 @@ public sealed class PanelForm : Form
         UpdateHeader();
     }
 
+    void EditCommands()
+    {
+        string path;
+        try { path = CommandFile.EnsureUserFile(baseDir); }
+        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+        {
+            ShowStatus("Cannot create commands.txt"); // e.g. the exe sits in a read-only folder
+            return;
+        }
+        Process.Start("notepad.exe", "\"" + path + "\"");
+    }
+
+    /// <summary>Re-reads commands.txt and settings.ini in place. The panel stays where it is.</summary>
+    void Reload()
+    {
+        settings = Settings.Load(baseDir);
+        sender.Mode = settings.Mode;
+        sender.Delay = settings.Delay;
+        UpdateModeLabel();
+        handle.Width = settings.Width - HeaderButtonsWidth;
+        RebuildCommands();
+    }
+
     void RebuildCommands()
     {
         while (body.Controls.Count > 0) body.Controls[0].Dispose();
+        body.AutoScroll = false;
+        body.AutoSize = true;
 
         foreach (var c in CommandFile.Load(baseDir))
         {
@@ -113,6 +145,22 @@ public sealed class PanelForm : Form
         tooltip.SetToolTip(clip, "Types the text on your local clipboard into the active window");
         clip.Click += (_, _) => TypeClipboard();
         body.Controls.Add(clip);
+
+        LimitToScreenHeight();
+    }
+
+    /// <summary>A long list stops the panel at the screen height and scrolls instead.</summary>
+    void LimitToScreenHeight()
+    {
+        var maxHeight = Screen.FromControl(this).WorkingArea.Height - header.PreferredSize.Height - 40;
+        var size = body.PreferredSize;
+        if (size.Height <= maxHeight) return;
+
+        var scrollBar = SystemInformation.VerticalScrollBarWidth;
+        foreach (Control b in body.Controls) b.Width -= scrollBar; // make room so the panel keeps its width
+        body.AutoSize = false;
+        body.AutoScroll = true;
+        body.Size = new Size(size.Width, maxHeight);
     }
 
     void SendText(string text) => sender.Send(text);
