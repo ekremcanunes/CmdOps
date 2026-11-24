@@ -50,5 +50,32 @@ internal static class NativeMethods
 
     // Sent when the mouse is pressed on an inactive window; the answer decides whether it activates.
     public const int WM_MOUSEACTIVATE = 0x21;
+    public const int MA_ACTIVATE = 1;
     public const int MA_NOACTIVATE = 3;
+
+    // ----- Focus (used when the search box was clicked and focus has to go back) -----
+
+    /// <summary>The window that currently receives keyboard input, in any app.</summary>
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetForegroundWindow();
+
+    /// <summary>Brings a window to the front. Windows only allows it for the app that got the last input.</summary>
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool SetForegroundWindow(IntPtr hWnd);
+
+    /// <summary>False once the window has been closed.</summary>
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsWindow(IntPtr hWnd);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder className, int maxCount);
+
+    /// <summary>The window's class name, e.g. "Progman" for the desktop. Empty if it can't be read.</summary>
+    public static string ClassNameOf(IntPtr hWnd)
+    {
+        var name = new System.Text.StringBuilder(256);
+        return GetClassName(hWnd, name, name.Capacity) > 0 ? name.ToString() : "";
+    }
 }
