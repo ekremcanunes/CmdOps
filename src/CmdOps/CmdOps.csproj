@@ -12,6 +12,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="CmdOps.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- The example command list sits next to the exe, where the app looks for it. -->
     <None Include="..\..\commands.example.txt" Link="commands.example.txt" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

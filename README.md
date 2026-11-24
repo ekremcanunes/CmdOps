@@ -30,11 +30,15 @@ The exe targets .NET Framework 4.8, which ships with Windows 10 and 11, so the m
 
 The exe isn't signed, so Windows SmartScreen may warn you the first time you run it. Click **More info**, then **Run anyway**.
 
+Don't keep your commands in `bin/`: a clean build or `git clean` deletes that folder, and your `commands.txt` with it.
+
+**Upgrading from the PowerShell version?** Your `commands.txt` used to sit in the repo folder, next to `CmdOps.ps1`. The exe doesn't look there. Copy it next to `CmdOps.exe`, or the panel will show the example commands instead.
+
 ## Adding your own commands
 
 Your commands live in `commands.txt`, next to `CmdOps.exe`. Click ✎ on the panel to open it in Notepad. The first time, it's created as a copy of `commands.example.txt`. Until then, the panel shows the example commands.
 
-`commands.txt` is in `.gitignore`, so your list stays yours and `git pull` never touches it.
+`commands.txt` is never part of the repo (it's in `.gitignore`), so updating CmdOps never touches your list.
 
 ```
 Disk usage = df -h
@@ -44,7 +48,7 @@ Follow logs = docker logs -f --tail 100
 
 The format is one command per line: the button name, then `=`, then the command. You don't need to escape anything. Quotes, `$`, pipes and braces all go through as they are.
 
-A trailing space is kept. In `Follow logs` above, the cursor ends up right where you type the container name. Notepad keeps trailing spaces. If your editor is set to trim them, the included `.editorconfig` tells it not to for this file.
+A trailing space is kept. In `Follow logs` above, the cursor ends up right where you type the container name. Notepad keeps trailing spaces. If your editor is set to trim them, turn that off for this file.
 
 Lines starting with `#` are ignored. Save the file and hit ↻ to reload the panel.
 
@@ -79,6 +83,8 @@ Text is sent with `SendInput` using `KEYEVENTF_UNICODE`. Each character goes out
 To the VDI client this looks like normal typing, so it forwards it to the remote session like any other keystroke.
 
 Typing runs on a background thread, so the panel stays responsive and you can still drag or collapse it. While a command is being typed, the header shows *Typing…* and clicks on other commands are ignored, so two commands never get mixed together.
+
+Warnings, like *Clipboard busy*, cover the header in orange for a couple of seconds. Click the warning to dismiss it early.
 
 If a client doesn't handle Unicode input well, the paste mode is the fallback. It saves your clipboard text, pastes the command, waits half a second for the remote side to pick it up, then puts your old text back. If another app is holding the clipboard, it retries for a moment. If it still can't get it, the header shows *Clipboard busy* and nothing is sent.
 

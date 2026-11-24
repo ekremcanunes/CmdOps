@@ -22,7 +22,9 @@ public sealed class PanelForm : Form
     readonly string baseDir;
     Settings settings; // re-read on reload
     readonly ToolTip tooltip = new() { ShowAlways = true };
+    readonly FlowLayoutPanel root = NewPanel(FlowDirection.TopDown);
     readonly FlowLayoutPanel header = NewPanel(FlowDirection.LeftToRight);
+    readonly Label statusLabel = new(); // covers the whole header row while a warning shows
     readonly FlowLayoutPanel body = NewPanel(FlowDirection.TopDown);
     readonly Label handle = new();
     readonly NoFocusButton modeButton;
@@ -49,8 +51,17 @@ public sealed class PanelForm : Form
         Padding = new Padding(4);
         Font = new Font("Segoe UI", 9f);
 
-        var root = NewPanel(FlowDirection.TopDown);
         Controls.Add(root);
+
+        // Warnings get the full header width: the drag handle alone is too narrow to read them.
+        statusLabel.Visible = false;
+        statusLabel.AutoSize = false;
+        statusLabel.AutoEllipsis = true;
+        statusLabel.TextAlign = ContentAlignment.MiddleLeft;
+        statusLabel.BackColor = PanelBack;
+        statusLabel.ForeColor = WarningText;
+        statusLabel.Click += (_, _) => HideStatus(); // click to get the header buttons back early
+        Controls.Add(statusLabel);
         root.Controls.Add(header);
         root.Controls.Add(body);
 
@@ -85,7 +96,7 @@ public sealed class PanelForm : Form
 
         RebuildCommands();
 
-        statusTimer.Tick += (_, _) => { statusTimer.Stop(); status = null; };
+        statusTimer.Tick += (_, _) => HideStatus();
         uiTimer.Tick += (_, _) =>
         {
             Opacity = Bounds.Contains(Cursor.Position) ? 1 : 0.6; // fades when the mouse is elsewhere
@@ -98,9 +109,20 @@ public sealed class PanelForm : Form
     public void ShowStatus(string message)
     {
         status = message;
+        statusLabel.Text = "⚠ " + message;
+        var size = header.PreferredSize;
+        statusLabel.Bounds = new Rectangle(root.Left + header.Left, root.Top + header.Top, size.Width, size.Height);
+        statusLabel.Visible = true;
+        statusLabel.BringToFront();
         statusTimer.Stop();
         statusTimer.Start();
-        UpdateHeader();
+    }
+
+    void HideStatus()
+    {
+        statusTimer.Stop();
+        status = null;
+        statusLabel.Visible = false;
     }
 
     void EditCommands()
@@ -163,6 +185,10 @@ public sealed class PanelForm : Form
         body.Size = new Size(size.Width, maxHeight);
     }
 
+    /// <summary>For tests: is the current status message shown without being cut off?</summary>
+    internal bool StatusFits => status != null
+        && TextRenderer.MeasureText(statusLabel.Text, statusLabel.Font).Width <= statusLabel.Width;
+
     void SendText(string text) => sender.Send(text);
 
     void TypeClipboard()
@@ -175,10 +201,8 @@ public sealed class PanelForm : Form
 
     void UpdateHeader()
     {
-        var text = status != null ? "⚠ " + status : Keyboard.Busy ? "Typing…" : Title;
-        if (handle.Text == text) return;
-        handle.Text = text;
-        handle.ForeColor = status != null ? WarningText : HeaderText;
+        var text = Keyboard.Busy ? "Typing…" : Title; // warnings show in statusLabel instead
+        if (handle.Text != text) handle.Text = text;
     }
 
     NoFocusButton AddHeaderButton(string text, int width, string tip, System.Action onClick)
