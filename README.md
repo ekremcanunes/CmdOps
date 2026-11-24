@@ -14,6 +14,21 @@ CmdOps doesn't care about any of that. It just types.
 
 The command gets typed out, but Enter is never pressed. You read it, then run it yourself.
 
+Commands show 10 at a time, in two columns. Use ‹ › or the mouse wheel to turn pages.
+
+### Searching
+
+Click the search box at the top and type. Every word you type has to appear in the button name or in the command, so `docker log` finds `docker logs -f` but not `docker ps`. Commands with all the words in their name come first.
+
+| Key | Does |
+|---|---|
+| ↑ ↓ | Move the selection (turns the page at the edges) |
+| Enter | Type the selected command |
+| PgUp PgDn | Turn the page |
+| Esc | Clear the search and go back to your window |
+
+You can also just click a result. Either way, the command goes to the window you were in before you clicked the search box: the panel hands focus back to it, checks that it really got it, and then types. If that window was closed in the meantime, or doesn't come back to the front, nothing is typed and the header tells you why.
+
 The **Type clipboard** button types out whatever is on your local clipboard. That comes in handy when the VDI has clipboard sharing turned off.
 
 ## Getting the exe
@@ -52,7 +67,7 @@ A trailing space is kept. In `Follow logs` above, the cursor ends up right where
 
 Lines starting with `#` are ignored. Save the file and hit ↻ to reload the panel.
 
-If the list gets taller than your screen, the panel stops growing and the commands scroll.
+However long the list gets, the panel keeps its size: more commands just mean more pages.
 
 ## Settings
 
@@ -61,12 +76,12 @@ Create a `settings.ini` next to `CmdOps.exe` if you want to change the defaults:
 ```
 Mode = Type      # Type or Paste
 Delay = 5        # ms between characters in Type mode (0 to 1000)
-Width = 280      # panel width in pixels (240 to 2000)
+Width = 280      # width of one column in pixels (240 to 2000)
 ```
 
 - `Mode` sets how text is sent. `Type` (the default) types it character by character. `Paste` puts it on the clipboard and presses Ctrl+V instead.
 - `Delay` is the delay between characters. If your VDI drops characters, try 15.
-- `Width` is the panel width.
+- `Width` is the width of one column. The panel is two columns wide.
 
 Everything after `#` is a comment. A missing file, or a value that isn't valid, falls back to the default. Hit ↻ after editing it.
 
@@ -77,6 +92,8 @@ You can also switch the mode with the Type/Paste button on the panel. That lasts
 It's a small C# WinForms app on .NET Framework 4.8.
 
 The panel never takes focus. It's a `WS_EX_NOACTIVATE` window that also answers `WM_MOUSEACTIVATE` with `MA_NOACTIVATE`, and its buttons can't be focused either. So when you click it, your terminal or VDI window stays active. Dragging is handled by hand for the same reason, since the usual title-bar drag would activate the window.
+
+The search box is the one exception, because typing needs focus. Clicking it is the only click that activates the panel, and just before that the panel notes which window had focus. When you then send a command, it gives focus back to that window, waits a tenth of a second, and types only if that window is really in front again.
 
 Text is sent with `SendInput` using `KEYEVENTF_UNICODE`. Each character goes out as the character itself, not as a key on a layout. That's why `{`, `|` and `'` come out right even if your local keyboard is Turkish and the remote one is US.
 
@@ -101,16 +118,14 @@ Don't put passwords in the command list. It's a plain text file.
 - It can't type into windows running as administrator, because Windows blocks that. Run the panel as admin too if you need it.
 - Paste mode only restores text on the clipboard. Images and files that were there get lost.
 - Long commands take a moment in type mode. You can't start another one until it's done, and there's no way to stop one halfway.
-- If the panel sits at the bottom of the screen and you add commands, it grows downwards after ↻. Drag it up.
-
 ## Development
 
 ```
 dotnet test
 ```
 
-- `src/CmdOps/` is the app. The window is in `PanelForm.cs`, sending text in `Keyboard.cs` and `TextSender.cs`.
-- `tests/CmdOps.Tests/` has xUnit tests for parsing the command list, the settings and the typed text.
+- `src/CmdOps/` is the app. The window is in `PanelForm.cs`, sending text in `Keyboard.cs` and `TextSender.cs`. Search, paging and the focus rules are in `CommandSearch.cs`, `ResultPager.cs` and `FocusRules.cs`.
+- `tests/CmdOps.Tests/` has xUnit tests for parsing the command list, the settings, the typed text, search, paging, the focus rules and the panel layout.
 
 ## Requirements
 
