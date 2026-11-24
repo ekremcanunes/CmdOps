@@ -6,6 +6,8 @@ I built it because I kept typing the same long commands into remote Linux boxes 
 
 CmdOps doesn't care about any of that. It just types.
 
+![The CmdOps panel: a search box, ten command buttons in two columns, Type clipboard and a page indicator](docs/images/panel.png)
+
 ## How to use it
 
 1. Run `CmdOps.exe`. The panel opens in the bottom-right corner.
@@ -21,6 +23,8 @@ Commands show 10 at a time, in two columns. Use ‹ › or the mouse wheel to tu
 ### Searching
 
 Click the search box at the top and type. Every word you type has to appear in the button name or in the command, so `docker log` finds `docker logs -f` but not `docker ps`. Commands with all the words in their name come first. Case doesn't matter, and the Turkish `İ`, `ı` and `i` count as the same letter, so `LİST` with CapsLock on still finds `list`.
+
+![Searching for "docker log" leaves three commands: Follow logs, Logs since 10m and Compose logs](docs/images/panel-search.png)
 
 | Key | Does |
 |---|---|
