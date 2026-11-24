@@ -1,0 +1,7 @@
+# Your own command list. Created from commands.example.txt the first time you click the edit button.
+commands.txt
+
+# Build output
+bin/
+obj/
+.vs/

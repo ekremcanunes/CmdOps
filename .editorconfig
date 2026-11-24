@@ -1,0 +1,9 @@
+# Keeps editors from changing things this project depends on. https://editorconfig.org
+root = true
+
+[*]
+charset = utf-8
+
+# A trailing space in a command is intentional: the cursor stops there.
+[commands*.txt]
+trim_trailing_whitespace = false
