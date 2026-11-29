@@ -47,6 +47,8 @@ public sealed class PanelForm : Form
     readonly Timer focusTimer = new() { Interval = 100 };
     readonly TextSender sender;
     readonly ResultPager pager = new();
+    NotifyIcon? trayIcon;          // created when the panel first shows, so tests don't flash a tray icon
+    ContextMenuStrip? trayMenu;
 
     IReadOnlyList<CommandEntry> commands = Array.Empty<CommandEntry>();
     IntPtr target;          // the window that had focus when the search box was clicked
@@ -121,7 +123,7 @@ public sealed class PanelForm : Form
             () => { sender.Mode = sender.Mode == SendMode.Type ? SendMode.Paste : SendMode.Type; UpdateModeLabel(); });
         AddHeaderButton("✎", 26, "Edit commands (Notepad)", EditCommands);
         AddHeaderButton("↻", 26, "Reload (after saving your changes)", Reload);
-        AddHeaderButton("–", 26, "Collapse / expand", () => body.Visible = footer.Visible = !body.Visible);
+        AddHeaderButton("–", 26, "Hide to the tray (click the CmdOps tray icon to bring it back)", Hide);
         AddHeaderButton("✕", 26, "Close", Close);
         UpdateModeLabel();
 
@@ -398,6 +400,35 @@ public sealed class PanelForm : Form
         base.OnLoad(e);
         var area = Screen.PrimaryScreen.WorkingArea;
         Location = new Point(area.Right - Width - 12, area.Bottom - Height - 12);
+        CreateTrayIcon();
+    }
+
+    // ----- Tray icon: hide the panel without closing it -----
+
+    void CreateTrayIcon()
+    {
+        var showHide = new ToolStripMenuItem("Hide", null, (_, _) => ToggleVisible());
+        trayMenu = new ContextMenuStrip();
+        trayMenu.Items.Add(showHide);
+        trayMenu.Items.Add(new ToolStripSeparator());
+        trayMenu.Items.Add(new ToolStripMenuItem("Exit", null, (_, _) => Close()));
+        trayMenu.Opening += (_, _) => showHide.Text = Visible ? "Hide" : "Show";
+
+        trayIcon = new NotifyIcon
+        {
+            Icon = AppIcon.Create(SystemInformation.SmallIconSize.Width),
+            Text = "CmdOps",
+            ContextMenuStrip = trayMenu,
+            Visible = true,
+        };
+        trayIcon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ToggleVisible(); };
+    }
+
+    /// <summary>Show comes back where it was, without taking focus (ShowWithoutActivation).</summary>
+    void ToggleVisible()
+    {
+        if (Visible) Hide();
+        else Show();
     }
 
     // ----- Never take focus (except for the search box) -----
@@ -452,6 +483,13 @@ public sealed class PanelForm : Form
             focusTimer.Dispose();
             sender.Dispose();
             tooltip.Dispose();
+            if (trayIcon != null)
+            {
+                trayIcon.Visible = false; // otherwise a ghost icon stays in the tray until the mouse passes over it
+                trayIcon.Icon?.Dispose();
+                trayIcon.Dispose();
+            }
+            trayMenu?.Dispose();
         }
         base.Dispose(disposing);
     }

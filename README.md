@@ -20,6 +20,8 @@ If the window in front is the desktop or the taskbar, nothing is typed and the h
 
 Commands show 10 at a time, in two columns. Use ‹ › or the mouse wheel to turn pages.
 
+Not using it for a while? Click **–** and the panel hides in the tray (the notification area next to the clock). Click the CmdOps icon there to bring it back where it was. Right-click the icon for **Exit**. Clicking the tray moves focus to the taskbar, so click into your terminal again before sending a command.
+
 ### Searching
 
 Click the search box at the top and type. Every word you type has to appear in the button name or in the command, so `docker log` finds `docker logs -f` but not `docker ps`. Commands with all the words in their name come first. Case doesn't matter, and the Turkish `İ`, `ı` and `i` count as the same letter, so `LİST` with CapsLock on still finds `list`.
@@ -105,7 +107,7 @@ Text is sent with `SendInput` using `KEYEVENTF_UNICODE`. Each character goes out
 
 To the VDI client this looks like normal typing, so it forwards it to the remote session like any other keystroke.
 
-Typing runs on a background thread, so the panel stays responsive and you can still drag or collapse it. While a command is being typed, the header shows *Typing…* and clicks on other commands, and on the search box, are ignored. That way two commands never get mixed together, and the rest of a command can't end up in the search box.
+Typing runs on a background thread, so the panel stays responsive and you can still drag or hide it. While a command is being typed, the header shows *Typing…* and clicks on other commands, and on the search box, are ignored. That way two commands never get mixed together, and the rest of a command can't end up in the search box.
 
 Warnings, like *Clipboard busy*, cover the header in orange for a couple of seconds. Click the warning to dismiss it early.
 
