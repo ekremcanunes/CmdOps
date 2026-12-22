@@ -93,4 +93,58 @@ public class CommandFileTests : IDisposable
         CommandFile.EnsureUserFile(dir);
         Assert.Equal("Mine = m", File.ReadAllText(path));
     }
+
+    string PathOf(string name) => Path.Combine(dir, name);
+
+    [Fact]
+    public void Save_WritesTheFile_AndKeepsThePreviousVersion()
+    {
+        WriteUtf8(CommandFile.UserFileName, "# mine\r\nA = 1\r\n", bom: false);
+        var document = CommandFile.LoadDocument(dir);
+        document.Add("B", "2 ", "", null);
+
+        CommandFile.Save(dir, document);
+
+        Assert.Equal("# mine\r\nA = 1\r\nB = 2 \r\n", File.ReadAllText(PathOf(CommandFile.UserFileName)));
+        Assert.Equal("# mine\r\nA = 1\r\n", File.ReadAllText(PathOf(CommandFile.BackupFileName)));
+        Assert.False(File.Exists(PathOf(CommandFile.UserFileName + ".tmp")), "the temporary file was left behind");
+    }
+
+    [Fact]
+    public void Save_FirstEdit_StartsFromTheExample_AndLeavesTheExampleAlone()
+    {
+        WriteUtf8(CommandFile.ExampleFileName, "Example = e\r\n", bom: false);
+        var document = CommandFile.LoadDocument(dir);
+        document.Add("Mine", "m", "", null);
+
+        CommandFile.Save(dir, document);
+
+        Assert.Equal("Example = e\r\nMine = m\r\n", File.ReadAllText(PathOf(CommandFile.UserFileName)));
+        Assert.Equal("Example = e\r\n", File.ReadAllText(PathOf(CommandFile.ExampleFileName)));
+        Assert.False(File.Exists(PathOf(CommandFile.BackupFileName)));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Save_KeepsTheByteOrderMarkAsItWas(bool bom)
+    {
+        WriteUtf8(CommandFile.UserFileName, "Ş = ğ\r\n", bom);
+        var document = CommandFile.LoadDocument(dir);
+        document.Add("B", "2", "", null);
+
+        CommandFile.Save(dir, document);
+
+        var bytes = File.ReadAllBytes(PathOf(CommandFile.UserFileName));
+        Assert.Equal(bom, bytes.Length > 2 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF);
+        Assert.Equal(new[] { "Ş", "B" }, CommandFile.Load(dir).Select(e => e.Name));
+    }
+
+    [Fact]
+    public void LoadDocument_WhileAnotherProgramHasTheFileOpen_StillReads()
+    {
+        WriteUtf8(CommandFile.UserFileName, "A = 1", bom: false);
+        using (new FileStream(PathOf(CommandFile.UserFileName), FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite))
+            Assert.Equal("A", CommandFile.Load(dir).Single().Name);
+    }
 }
