@@ -1,9 +1,17 @@
 # CmdOps commands - one per line:  Button name = command
 # Everything after the first "=" is sent exactly as written. No escaping needed.
 # A trailing space is kept (see "Follow logs"), so the cursor waits where you type the next word.
-# Lines starting with # are ignored. Save, then click the reload button on the panel.
+# {cursor} marks the spot the cursor goes back to after typing (see "Shell in container").
+# [Name] starts a group. A shortcut goes after the name:  Button name | Ctrl+Alt+D = command
+# Lines starting with # are ignored. The panel reloads by itself when you save.
+#
+# You don't have to edit this file by hand: click + on the panel.
 
 Disk usage = df -h
+Memory = free -h
+
+[Docker]
 Containers = docker ps --format '{{.Names}}: {{.Status}}'
 Container IPs = docker inspect -f '{{.Name}} {{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' $(docker ps -q)
-Follow logs = docker logs -f --tail 100 
+Follow logs = docker logs -f --tail 100
+Shell in container = docker exec -it {cursor} bash

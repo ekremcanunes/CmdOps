@@ -1,5 +1,10 @@
-# Your own command list. Created from commands.example.txt the first time you click the edit button.
+# Your own command list. Created from commands.example.txt the first time you add or edit a command.
 commands.txt
+
+# Written by the app next to the exe: the previous version of your list, and where the panel was.
+commands.txt.bak
+commands.txt.tmp
+state.ini
 
 # Build output
 bin/

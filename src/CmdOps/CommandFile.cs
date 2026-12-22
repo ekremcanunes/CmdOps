@@ -1,60 +1,117 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
-using System.Text.RegularExpressions;
 
 namespace CmdOps;
 
-/// <summary>One button on the panel: its label and the text it types.</summary>
+/// <summary>One button on the panel: its label, the text it types, and optionally a group and a shortcut.</summary>
 public sealed class CommandEntry
 {
-    public CommandEntry(string name, string text)
+    public CommandEntry(string name, string text, string group = "", KeyCombo? hotkey = null)
     {
         Name = name;
         Text = text;
+        Group = group;
+        Hotkey = hotkey;
     }
 
     public string Name { get; }
     public string Text { get; }
+    /// <summary>The [Group] header the command sits under. Empty when it comes before any header.</summary>
+    public string Group { get; }
+    /// <summary>Types the command from any window.</summary>
+    public KeyCombo? Hotkey { get; }
+}
+
+/// <summary>A [Group] of commands, and the windows it belongs to.</summary>
+public sealed class CommandGroup
+{
+    public CommandGroup(string name, IReadOnlyList<string> match)
+    {
+        Name = name;
+        Match = match;
+    }
+
+    public string Name { get; }
+
+    /// <summary>The group is picked when the window in front has one of these in its title or program name.</summary>
+    public IReadOnlyList<string> Match { get; }
+
+    public string MatchText => string.Join("; ", Match);
 }
 
 /// <summary>
-/// Reads the command list. Format, one per line:  Button name = command
-/// Lines starting with # are comments. Everything after the first "=" is the command, sent as written
-/// (leading spaces trimmed, trailing spaces kept so the cursor can stop there).
+/// Reads and writes the command list. The format is described on <see cref="CommandDocument"/>.
 /// </summary>
 public static class CommandFile
 {
     public const string UserFileName = "commands.txt";
     public const string ExampleFileName = "commands.example.txt";
+    public const string BackupFileName = "commands.txt.bak";
 
-    public static IReadOnlyList<CommandEntry> Parse(string content)
-    {
-        var list = new List<CommandEntry>();
-        foreach (var line in Regex.Split(content, "\r?\n"))
-        {
-            var trimmed = line.Trim();
-            if (trimmed.Length == 0 || trimmed.StartsWith("#")) continue;
-
-            var s = line.TrimStart();
-            var i = s.IndexOf('=');
-            if (i < 1) continue;
-
-            list.Add(new CommandEntry(s.Substring(0, i).Trim(), s.Substring(i + 1).TrimStart()));
-        }
-        return list;
-    }
+    public static IReadOnlyList<CommandEntry> Parse(string content) => CommandDocument.Parse(content).Entries;
 
     /// <summary>commands.txt if it exists, otherwise commands.example.txt, otherwise an empty list.</summary>
-    public static IReadOnlyList<CommandEntry> Load(string baseDir)
+    public static IReadOnlyList<CommandEntry> Load(string baseDir) => LoadDocument(baseDir).Entries;
+
+    /// <summary>The whole file, comments and all, ready to be edited and saved back.</summary>
+    public static CommandDocument LoadDocument(string baseDir)
     {
         foreach (var name in new[] { UserFileName, ExampleFileName })
         {
             var path = Path.Combine(baseDir, name);
-            // UTF8 here reads the file correctly with or without a BOM, and drops the BOM itself.
-            if (File.Exists(path)) return Parse(File.ReadAllText(path, Encoding.UTF8));
+            if (!File.Exists(path)) continue;
+
+            // Shared access: an editor that is saving the file at this moment must not make us fail.
+            byte[] bytes;
+            using (var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            {
+                bytes = new byte[stream.Length];
+                var read = 0;
+                while (read < bytes.Length)
+                {
+                    var n = stream.Read(bytes, read, bytes.Length - read);
+                    if (n <= 0) break;
+                    read += n;
+                }
+            }
+
+            var bom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
+            var document = CommandDocument.Parse(Encoding.UTF8.GetString(bytes, bom ? 3 : 0, bytes.Length - (bom ? 3 : 0)));
+            document.HasBom = bom;
+            return document;
         }
-        return new List<CommandEntry>();
+        return CommandDocument.Parse("");
+    }
+
+    /// <summary>
+    /// Writes commands.txt. The new text goes to a temporary file first and then takes the old one's place,
+    /// so a crash halfway can't leave a broken list; the previous version stays as commands.txt.bak.
+    /// </summary>
+    public static void Save(string baseDir, CommandDocument document)
+    {
+        var path = Path.Combine(baseDir, UserFileName);
+        var temp = path + ".tmp";
+        File.WriteAllText(temp, document.ToString(), new UTF8Encoding(document.HasBom));
+
+        if (!File.Exists(path))
+        {
+            File.Move(temp, path);
+            return;
+        }
+
+        var backup = Path.Combine(baseDir, BackupFileName);
+        try
+        {
+            File.Replace(temp, path, backup);
+            return;
+        }
+        catch (IOException) { }                  // some network and FAT drives can't swap files in place
+        catch (System.PlatformNotSupportedException) { }
+
+        File.Copy(path, backup, overwrite: true);
+        File.Copy(temp, path, overwrite: true);
+        File.Delete(temp);
     }
 
     /// <summary>

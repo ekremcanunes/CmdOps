@@ -9,6 +9,8 @@
     <Nullable>enable</Nullable>
     <RootNamespace>CmdOps</RootNamespace>
     <AssemblyName>CmdOps</AssemblyName>
+    <!-- Per-monitor DPI awareness: the windows are drawn sharp at every display scale. -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
   <ItemGroup>

@@ -6,7 +6,7 @@ I built it because I kept typing the same long commands into remote Linux boxes 
 
 CmdOps doesn't care about any of that. It just types.
 
-![The CmdOps panel: a search box, ten command buttons in two columns, Type clipboard and a page indicator](docs/images/panel.png)
+![The CmdOps panel: a search box, group chips, ten commands in two columns with a preview of what each one types, Type clipboard and a page indicator](docs/images/panel.png)
 
 ## How to use it
 
@@ -16,15 +16,25 @@ CmdOps doesn't care about any of that. It just types.
 
 The command gets typed out, but Enter is never pressed. You read it, then run it yourself.
 
+Each button shows its name and, dimmed, the start of what it types. Hover for the whole command.
+
 If the window in front is the desktop or the taskbar, nothing is typed and the header says *No target window*. Typing there would select desktop icons, and a space on the taskbar would open the Start menu.
 
 Commands show 10 at a time, in two columns. Use ‹ › or the mouse wheel to turn pages.
 
-Not using it for a while? Click **–** and the panel hides in the tray (the notification area next to the clock). Click the CmdOps icon there to bring it back where it was. Right-click the icon for **Exit**. Clicking the tray moves focus to the taskbar, so click into your terminal again before sending a command.
+Drag the panel by its title. It comes back where you left it the next time you start it.
+
+Not using it for a while? Click **–** and the panel hides in the tray (the notification area next to the clock). Click the CmdOps icon there to bring it back where it was. Right-click the icon for **Add a command**, **Reload** and **Exit**. Clicking the tray moves focus to the taskbar, so click into your terminal again before sending a command.
+
+### While a command is being typed
+
+A line along the top of the panel shows how far it has got, and the title turns into **Stop**. Click it to stop there.
+
+CmdOps checks before every character that your window is still the one in front. If another window takes over halfway, a chat popping up for example, typing stops and the header says *Window changed: typing stopped*. The rest of the command never lands somewhere else.
 
 ### Searching
 
-Click the search box at the top and type. Every word you type has to appear in the button name or in the command, so `docker log` finds `docker logs -f` but not `docker ps`. Commands with all the words in their name come first. Case doesn't matter, and the Turkish `İ`, `ı` and `i` count as the same letter, so `LİST` with CapsLock on still finds `list`.
+Click the search box at the top and type, or press **Alt+Shift+Space** from any window to jump straight into it. Every word you type has to appear in the button name or in the command, so `docker log` finds `docker logs -f` but not `docker ps`. Commands with all the words in their name come first. Case doesn't matter, and the Turkish `İ`, `ı` and `i` count as the same letter, so `LİST` with CapsLock on still finds `list`.
 
 ![Searching for "docker log" leaves three commands: Follow logs, Logs since 10m and Compose logs](docs/images/panel-search.png)
 
@@ -35,9 +45,27 @@ Click the search box at the top and type. Every word you type has to appear in t
 | PgUp PgDn | Turn the page |
 | Esc | Clear the search and go back to your window |
 
-You can also just click a result. Either way, the command goes to the window you were in before you clicked the search box: the panel hands focus back to it, checks that it really got it, and then types. If that window was closed in the meantime, or doesn't come back to the front, nothing is typed and the header tells you why.
+You can also just click a result. Either way, the command goes to the window you were in before you went to the search box: the panel hands focus back to it, checks that it really got it, and then types. If that window was closed in the meantime, or doesn't come back to the front, nothing is typed and the header tells you why.
+
+So the whole thing works without the mouse: Alt+Shift+Space, a few letters, Enter, and you're back in your terminal with the command typed.
+
+A search always looks through every group.
 
 The **Type clipboard** button types out whatever is on your local clipboard. That comes in handy when the VDI has clipboard sharing turned off.
+
+### Groups
+
+Once your list has groups, a row of chips appears under the search box: **All**, then one per group. Click a chip to see only that group. The mouse wheel over the chips steps through them.
+
+A group can follow the window you're in. Give it a piece of the window title (or the program name) and the panel switches to that group whenever such a window comes to the front. `prod` could bring up your production commands as soon as you click into a terminal titled `root@prod-db-01`. Picking a chip yourself still works; your pick stays until you switch windows.
+
+### Shortcuts
+
+Any command can have its own shortcut, like Ctrl+Alt+L. Press it in any window and the command is typed there, no panel click needed. The shortcut shows on the command's button.
+
+A shortcut needs Ctrl, Alt or Win in it, so it can't swallow normal typing. If another program already has the combination, the header says *Shortcut in use* when the panel starts.
+
+Shortcuts are plain Windows hotkeys. A VDI client that takes over the whole keyboard (usually in full-screen mode) keeps them for the remote machine; clicking the panel still works there.
 
 ## Getting the exe
 
@@ -59,21 +87,67 @@ Don't keep your commands in `bin/`: a clean build or `git clean` deletes that fo
 
 ## Adding your own commands
 
-Your commands live in `commands.txt`, next to `CmdOps.exe`. Click ✎ on the panel to open it in Notepad. The first time, it's created as a copy of `commands.example.txt`. Until then, the panel shows the example commands.
+Click **+** on the panel. A window opens with two things to fill in: the name on the button and the command. Press Enter and it's on the panel. The window stays open and clears, ready for the next one.
+
+![The command editor: the list of commands on the left; name, command, group, window rule and shortcut on the right](docs/images/editor.png)
+
+To change a command, right-click it on the panel, or click ✎ and pick it from the list. The same window lets you:
+
+- put the command in a **group**: type a new name or click one of the existing ones
+- say which **windows** the group goes with (see [Groups](#groups))
+- give the command a **shortcut**: click the box and press the keys
+- mark where the cursor should end up, with **Insert {cursor}**
+- **delete** it (the button asks once more before it does)
+- move it up or down within its group with ↑ ↓
+
+| Key | Does |
+|---|---|
+| Enter | Save (in the name box: go on to the command) |
+| Ctrl+S | Save |
+| Ctrl+N | Start a new command |
+| Esc | Close (asks once if you have unsaved changes) |
+
+### Where the cursor ends up
+
+A trailing space is kept. `docker logs -f --tail 100 ` leaves the cursor right where you type the container name.
+
+When the gap is in the middle, put `{cursor}` there:
+
+```
+docker exec -it {cursor} bash
+```
+
+CmdOps types `docker exec -it  bash` and then presses ← five times, so the cursor sits where the container name goes. It works in anything where ← moves the cursor, which includes every common shell.
+
+### The file behind it
+
+Your commands live in `commands.txt`, next to `CmdOps.exe`. The first time you add or edit a command it is created as a copy of `commands.example.txt`. Until then, the panel shows the example commands.
+
+You never have to open the file, but you can: it is plain text, and **Open in Notepad** in the editor window gets you there. The panel reloads by itself when the file is saved, in any editor.
+
+```
+# anything after a # at the start of a line is a comment
+
+Disk usage = df -h
+
+[Docker]
+Containers = docker ps --format '{{.Names}}: {{.Status}}'
+Follow logs | Ctrl+Alt+L = docker logs -f --tail 100 
+Shell in container = docker exec -it {cursor} bash
+
+[Production] @ prod; live
+Uptime = uptime
+```
+
+- One command per line: the button name, then `=`, then the command. You don't need to escape anything. Quotes, `$`, pipes and braces all go through as they are.
+- `[Name]` starts a group. Commands above the first group belong to none.
+- `[Name] @ text; other text` also tells the group which windows it goes with.
+- `Name | Ctrl+Alt+L = ...` gives the command a shortcut.
+- Notepad keeps trailing spaces. If your editor is set to trim them, turn that off for this file.
+
+When the app saves the file it changes only the lines you edited. Comments, blank lines and the order stay as they were, and the version before the change is kept as `commands.txt.bak`.
 
 `commands.txt` is never part of the repo (it's in `.gitignore`), so updating CmdOps never touches your list.
-
-```
-Disk usage = df -h
-Containers = docker ps --format '{{.Names}}: {{.Status}}'
-Follow logs = docker logs -f --tail 100 
-```
-
-The format is one command per line: the button name, then `=`, then the command. You don't need to escape anything. Quotes, `$`, pipes and braces all go through as they are.
-
-A trailing space is kept. In `Follow logs` above, the cursor ends up right where you type the container name. Notepad keeps trailing spaces. If your editor is set to trim them, turn that off for this file.
-
-Lines starting with `#` are ignored. Save the file and hit ↻ to reload the panel.
 
 However long the list gets, the panel keeps its size: more commands just mean more pages.
 
@@ -82,18 +156,35 @@ However long the list gets, the panel keeps its size: more commands just mean mo
 Create a `settings.ini` next to `CmdOps.exe` if you want to change the defaults:
 
 ```
-Mode = Type      # Type or Paste
-Delay = 5        # ms between characters in Type mode (0 to 1000)
-Width = 280      # width of one column in pixels (240 to 2000)
+Mode = Type                  # Type, Paste or Keys
+Delay = 5                    # ms between characters (0 to 1000)
+Width = 280                  # width of one column in pixels (240 to 2000)
+Hotkey = Alt+Shift+Space     # opens the search box from any window; None turns it off
+PasteKey = Ctrl+V            # what Paste mode presses
+Layout = US                  # Keys mode: the keyboard at the other end, US or Local
 ```
 
-- `Mode` sets how text is sent. `Type` (the default) types it character by character. `Paste` puts it on the clipboard and presses Ctrl+V instead.
+- `Mode` sets how text is sent. `Type` (the default) types it character by character. `Paste` puts it on the clipboard and presses the paste key instead. `Keys` presses real keys; see below.
 - `Delay` is the delay between characters. If your VDI drops characters, try 15.
-- `Width` is the width of one column. The panel is two columns wide.
+- `Width` is the width of one column, at 100% display scaling. The panel is two columns wide.
+- `Hotkey` is the shortcut for the search box. It needs Ctrl, Alt or Win.
+- `PasteKey` is for terminals where Ctrl+V doesn't paste. Most Linux terminals want `Ctrl+Shift+V` or `Shift+Insert`.
+- `Layout` only matters in `Keys` mode.
 
-Everything after `#` is a comment. A missing file, or a value that isn't valid, falls back to the default. Hit ↻ after editing it.
+Everything after `#` is a comment. A missing file, or a value that isn't valid, falls back to the default. The panel picks up changes as soon as you save the file.
 
-You can also switch the mode with the Type/Paste button on the panel. That lasts until you close the panel or hit ↻.
+You can also switch the mode with the Type/Paste/Keys button on the panel. That lasts until you close the panel or the settings are reloaded.
+
+### Keys mode
+
+`Type` sends each character as itself. Almost everything accepts that, but a few things only understand real key presses: the console of a virtual machine, a server's remote management screen (iLO, iDRAC), some KVM viewers. For those, `Keys` mode presses the keys a keyboard would.
+
+Which keys depends on the keyboard at the other end, since the same key gives `;` on one layout and `ş` on another:
+
+- `Layout = US` (the default): the far end has a US keyboard. This is what consoles and freshly installed servers expect.
+- `Layout = Local`: the far end has the same layout as the window you're typing into. Characters that need AltGr, and accents that wait for a letter, are handled.
+
+If the keyboard has no key for a character (`ş` on a US layout), nothing is typed and the header names the character.
 
 ## How it works
 
@@ -101,40 +192,48 @@ It's a small C# WinForms app on .NET Framework 4.8.
 
 The panel never takes focus. It's a `WS_EX_NOACTIVATE` window that also answers `WM_MOUSEACTIVATE` with `MA_NOACTIVATE`, and its buttons can't be focused either. So when you click it, your terminal or VDI window stays active. Dragging is handled by hand for the same reason, since the usual title-bar drag would activate the window.
 
-The search box is the one exception, because typing needs focus. Clicking it is the only click that activates the panel, and just before that the panel notes which window had focus. When you then send a command, it gives focus back to that window, waits a tenth of a second, and types only if that window is really in front again.
+The search box is the one exception, because typing needs focus. Going to it, by click or by shortcut, is the only thing that activates the panel, and just before that the panel notes which window had focus. When you then send a command, it gives focus back to that window, waits a tenth of a second, and types only if that window is really in front again.
 
 Text is sent with `SendInput` using `KEYEVENTF_UNICODE`. Each character goes out as the character itself, not as a key on a layout. That's why `{`, `|` and `'` come out right even if your local keyboard is Turkish and the remote one is US.
 
 To the VDI client this looks like normal typing, so it forwards it to the remote session like any other keystroke.
 
-Typing runs on a background thread, so the panel stays responsive and you can still drag or hide it. While a command is being typed, the header shows *Typing…* and clicks on other commands, and on the search box, are ignored. That way two commands never get mixed together, and the rest of a command can't end up in the search box.
+Before the first key goes out, the whole command is turned into a plan: every key press, in order. If something can't work (a character the keyboard doesn't have, a window that runs as administrator), nothing is typed at all. Then the plan is sent on a background thread, so the panel stays responsive and you can still drag or hide it. Before each step it checks two things: that you haven't clicked Stop, and that the target window is still in front. While a command is being typed, clicks on other commands and on the search box are ignored. That way two commands never get mixed together, and the rest of a command can't end up in the search box.
 
-Warnings, like *Clipboard busy*, cover the header in orange for a couple of seconds. Click the warning to dismiss it early.
+A shortcut is still held down at the moment its command starts. Typing with Ctrl or Alt down would set off other shortcuts, so CmdOps waits until you've let go of the keys.
 
-If a client doesn't handle Unicode input well, the paste mode is the fallback. It saves your clipboard text, pastes the command, waits half a second for the remote side to pick it up, then puts your old text back. If another app is holding the clipboard, it retries for a moment. If it still can't get it, the header shows *Clipboard busy* and nothing is sent.
+Warnings, like *Clipboard busy*, cover the header in amber for a couple of seconds. Click the warning to dismiss it early.
+
+If a client doesn't handle Unicode input well, the paste mode is the fallback. It saves everything on your clipboard (text, images, copied files), pastes the command, waits half a second for the remote side to pick it up, then puts it all back. It also asks Windows to leave the command out of the clipboard history (Win+V). If another app is holding the clipboard, it retries for a moment. If it still can't get it, the header shows *Clipboard busy* and nothing is sent.
+
+The shortcuts use `RegisterHotKey`: Windows tells CmdOps when one of those exact combinations is pressed, and nothing else.
+
+The windows are drawn for the scale of the monitor they're on (per-monitor DPI), so they stay sharp at 125% or 150% instead of being stretched.
 
 ## What it doesn't do
 
-- **No keyboard hooks.** It never listens to what you type in other windows. The only input it reacts to is clicks and the mouse wheel on the panel itself, and the keys you type into its own search box.
-- **No network access.** The only file it ever writes is `commands.txt`, once, when you first click ✎.
+- **No keyboard hooks.** It never listens to what you type in other windows. The only input it reacts to is clicks and the mouse wheel on the panel itself, the keys you type into its own windows, and the shortcuts you've set, which Windows reports one combination at a time.
+- **No network access.** The only files it writes are next to the exe: `commands.txt` and `commands.txt.bak` when you add or change a command, and `state.ini`, which remembers where the panel was. `settings.ini` is yours; it is read, never written.
 - **No autostart.** It only runs when you launch it.
 
 Don't put passwords in the command list. It's a plain text file.
 
 ## Known limitations
 
-- It can't type into windows running as administrator, because Windows blocks that. Run the panel as admin too if you need it.
-- Paste mode only restores text on the clipboard. Images and files that were there get lost.
-- Long commands take a moment in type mode. You can't start another one until it's done, and there's no way to stop one halfway.
+- It can't type into windows running as administrator, because Windows blocks that. The header says so instead of typing nothing. Run the panel as admin too if you need it.
+- Shortcuts don't reach CmdOps while a VDI client has taken over the whole keyboard.
+- Paste mode puts back everything it could copy, up to 64 MB. Something that only exists inside the program you copied it from, like an embedded spreadsheet object, comes back as its text or picture.
+- Long commands take a moment in type mode. You can't start another one until it's done, but you can stop it.
+- `{cursor}` counts on ← moving one character. In a program where it doesn't, the cursor ends up somewhere else.
 
 ## Tech stack
 
 - **Language:** C#
 - **Platform:** .NET Framework 4.8
-- **UI:** WinForms
-- **System access:** Win32 API (`user32.dll`)
+- **UI:** WinForms, with the controls drawn by the app
+- **System access:** Win32 API (`user32.dll`, `dwmapi.dll`)
 - **Build:** `dotnet build`
-- **Tests:** xUnit, 74 tests
+- **Tests:** xUnit
 - **Data:** `commands.txt` holds the commands, `settings.ini` holds the settings
 - **Runtime packages:** none
 
@@ -144,8 +243,20 @@ Don't put passwords in the command list. It's a plain text file.
 dotnet test
 ```
 
-- `src/CmdOps/` is the app. The window is in `PanelForm.cs`, sending text in `Keyboard.cs` and `TextSender.cs`. Search, paging, the search-box keys and the focus rules are in `CommandSearch.cs`, `ResultPager.cs`, `SearchKeys.cs` and `FocusRules.cs`.
-- `tests/CmdOps.Tests/` has xUnit tests for parsing the command list, the settings, the typed text, search, paging, the focus rules and the panel layout.
+- `src/CmdOps/` is the app. The panel is in `PanelForm.cs`, the command editor in `CommandEditorForm.cs`.
+- Sending text: `TypingPlan.cs` works out the key presses, `Typist.cs` sends them and guards the focus, `TextSender.cs` picks the mode and looks after the clipboard. Keyboard layouts for Keys mode are in `KeyLayout.cs`.
+- The command file: `CommandDocument.cs` reads it, changes it and writes it back without disturbing the rest.
+- Search, paging, the search-box keys and the focus rules are in `CommandSearch.cs`, `ResultPager.cs`, `SearchKeys.cs` and `FocusRules.cs`.
+- `tests/CmdOps.Tests/` has xUnit tests for all of the above, and for the layout of the panel at different display scales.
+
+Some tests are for real: they open a window, type into it with the same code the app uses, and compare what arrived; one starts the built exe and drives it with its shortcuts. They take the keyboard focus for a few seconds and borrow the clipboard, so they only run when you ask:
+
+```
+set CMDOPS_E2E=1
+dotnet test
+```
+
+They are safe to run with other windows open. Every key goes through the same focus check as in the app, so nothing is typed unless the test's own window is in front.
 
 ## Requirements
 
