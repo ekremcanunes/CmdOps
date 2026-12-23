@@ -59,7 +59,7 @@ The **Clipboard** tab lists the last 20 texts you copied, newest first. A text w
 
 ![The Clipboard tab with four copied texts](docs/images/clipboard.png)
 
-It is off until you click the tab and turn it on. Right-click a text to add it as a command or delete it. Right-click the tab to clear the list or turn the history off.
+It is off until you click the tab and turn it on. The text that is on the clipboard at that moment is the first one in the list. Right-click a text to add it as a command or delete it. **Clear** at the bottom empties the list. Right-click the tab to turn the history off.
 
 - The texts are kept in memory only. They are never written to disk, and they are gone when you close CmdOps or turn the history off. Only the on/off choice is remembered.
 - Texts that a password manager marks as private are left out, and so is anything you copy inside CmdOps itself.
@@ -108,7 +108,7 @@ Click **+** on the panel. A window opens with two things to fill in: the name on
 
 ![The command editor: the list of commands on the left; name, command, group, window rule and shortcut on the right](docs/images/editor.png)
 
-To change a command, right-click it on the panel. **✎** opens the same window at the selected command, with the whole list next to it. The heading says whether you're adding a new command or editing one.
+To change a command, right-click it on the panel. To see the whole list, click **+** and pick one on the left. The heading says whether you're adding a new command or editing one.
 
 Every field has a small ⓘ next to it. Point at it, or click it, to see what the field is for. The same window lets you:
 

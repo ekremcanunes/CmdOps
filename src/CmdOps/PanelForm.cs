@@ -26,11 +26,11 @@ public sealed class PanelForm : ScaledForm
     readonly GripLabel handle;
     readonly FieldBox searchField;
     readonly TextBox searchBox;
-    readonly FlatButton modeButton, addButton, editButton, hideButton, closeButton;
+    readonly FlatButton modeButton, addButton, hideButton, closeButton;
     readonly FlatButton chipPrev, chipNext;
     readonly List<FlatButton> chips = new();
     readonly FlatButton[] tiles = new FlatButton[ResultPager.PageSize];
-    readonly FlatButton noMatches, clipButton, prevButton, nextButton;
+    readonly FlatButton noMatches, clipButton, clearButton, prevButton, nextButton;
     readonly Label pageLabel = new();
     readonly StatusBanner banner; // covers the whole header row while a warning shows
     readonly Timer statusTimer = new() { Interval = 2500 };
@@ -106,7 +106,6 @@ public sealed class PanelForm : ScaledForm
 
         modeButton = AddButton(ButtonKind.Plain, "", CycleMode);
         addButton = AddButton(ButtonKind.Icon, Glyphs.Add, () => OpenEditor(null));
-        editButton = AddButton(ButtonKind.Icon, Glyphs.Edit, () => OpenEditor(OnClipboardTab ? null : pager.SelectedEntry)); // + is for a new one
         hideButton = AddButton(ButtonKind.Icon, Glyphs.Minimize, Hide);
         closeButton = AddButton(ButtonKind.Close, Glyphs.Close, Close);
 
@@ -144,6 +143,7 @@ public sealed class PanelForm : ScaledForm
 
         // ----- Footer: Type clipboard + pager -----
         clipButton = AddButton(ButtonKind.Tinted, Glyphs.Paste, TypeClipboard);
+        clearButton = AddButton(ButtonKind.Plain, Glyphs.Delete, ClearCopied);
         prevButton = AddButton(ButtonKind.Icon, Glyphs.ChevronLeft, () => { pager.ChangePage(-1); RenderPage(); });
         nextButton = AddButton(ButtonKind.Icon, Glyphs.ChevronRight, () => { pager.ChangePage(1); RenderPage(); });
 
@@ -175,7 +175,6 @@ public sealed class PanelForm : ScaledForm
         var t = Lang.T;
         tooltip.SetToolTip(handle, handle.Typing ? t.TypingClickToStop : t.DragToMove);
         tooltip.SetToolTip(addButton, t.AddTip);
-        tooltip.SetToolTip(editButton, t.EditTip);
         tooltip.SetToolTip(hideButton, t.HideTip);
         tooltip.SetToolTip(closeButton, t.CloseTip);
         tooltip.SetToolTip(chipPrev, t.PreviousGroup);
@@ -184,6 +183,8 @@ public sealed class PanelForm : ScaledForm
         tooltip.SetToolTip(nextButton, t.NextPage);
         tooltip.SetToolTip(clipButton, t.TypeClipboardTip);
         clipButton.Text = t.TypeClipboard;
+        clearButton.Text = t.Clear;
+        tooltip.SetToolTip(clearButton, t.ClipClearTip);
         chips[0].Text = t.AllGroups;
         chips[chips.Count - 1].Text = t.ClipTab;
         tooltip.SetToolTip(chips[chips.Count - 1], t.ClipTabTip);
@@ -238,7 +239,7 @@ public sealed class PanelForm : ScaledForm
         // Header, from both ends towards the search box in the middle.
         handle.Bounds = new Rectangle(pad, y, ui.Px(HandleWidth), row);
         var right = pad + inner;
-        foreach (var button in new[] { closeButton, hideButton, editButton, addButton })
+        foreach (var button in new[] { closeButton, hideButton, addButton })
         {
             button.Bounds = new Rectangle(right - icon, y, icon, row);
             right -= icon + gap;
@@ -264,6 +265,7 @@ public sealed class PanelForm : ScaledForm
         y += bodyHeight + rowGap;
 
         clipButton.Bounds = new Rectangle(pad, y, column, row);
+        PlaceClearButton();
         prevButton.Bounds = new Rectangle(pad + column + rowGap, y, icon, row);
         nextButton.Bounds = new Rectangle(pad + inner - icon, y, icon, row);
         pageLabel.Bounds = Rectangle.FromLTRB(prevButton.Right, y, nextButton.Left, y + row);
@@ -272,6 +274,16 @@ public sealed class PanelForm : ScaledForm
         ClientSize = new Size(inner + 2 * pad, y);
         ResumeLayout(false);
         Invalidate();
+    }
+
+    // On the clipboard tab, Type clipboard makes room for Clear.
+    void PlaceClearButton()
+    {
+        var column = (tileArea.Width - Ui.Px(6)) / 2;
+        var width = Ui.Px(96);
+        clearButton.Shown = OnClipboardTab;
+        clearButton.Bounds = new Rectangle(tileArea.Left + column - width, clipButton.Top, width, clipButton.Height);
+        clipButton.Width = OnClipboardTab ? column - width - Ui.Px(4) : column;
     }
 
     // Commands sit in two columns. A copied text has no name to go by, so it gets the whole width.
@@ -501,6 +513,7 @@ public sealed class PanelForm : ScaledForm
     {
         pager.PerPage = OnClipboardTab ? Rows : ResultPager.PageSize;
         PlaceTiles();
+        PlaceClearButton();
         if (OnClipboardTab)
         {
             pager.SetResults(CommandSearch.Filter(history.Items, searchBox.Text));
@@ -551,6 +564,7 @@ public sealed class PanelForm : ScaledForm
             }
         }
 
+        clearButton.Enabled = history.Items.Count > 0;
         noMatches.Shown = page.Count == 0;
         var searching = searchBox.Text.Trim().Length > 0;
         noMatches.Glyph = OnClipboardTab ? Glyphs.Paste : Glyphs.Add;
@@ -588,6 +602,8 @@ public sealed class PanelForm : ScaledForm
     internal void SetSearchText(string text) => searchBox.Text = text;
     internal string EmptyText => noMatches.Shown ? noMatches.Text : "";
     internal bool ClipboardHistoryOn => historyOn;
+    internal bool ClearButtonEnabled => clearButton.Enabled;
+    internal void StopTyping() => sender.Stop();
     internal void AddCopied(string text) { if (history.Add(text)) RefreshIfShown(); }
 
     /// <summary>Every control that is on show, with its place in the window.</summary>
@@ -597,7 +613,6 @@ public sealed class PanelForm : ScaledForm
         yield return new("search", searchField.Bounds);
         yield return new("mode", modeButton.Bounds);
         yield return new("add", addButton.Bounds);
-        yield return new("edit", editButton.Bounds);
         yield return new("hide", hideButton.Bounds);
         yield return new("close", closeButton.Bounds);
         foreach (var chip in chips.Where(c => c.Shown)) yield return new("chip " + chip.Text, chip.Bounds);
@@ -605,6 +620,7 @@ public sealed class PanelForm : ScaledForm
         if (chipNext.Shown) yield return new("chips ›", chipNext.Bounds);
         foreach (var tile in tiles.Where(t => t.Shown)) yield return new("tile " + tile.Text, tile.Bounds);
         yield return new("clipboard", clipButton.Bounds);
+        if (clearButton.Shown) yield return new("clear", clearButton.Bounds);
         yield return new("page ‹", prevButton.Bounds);
         yield return new("page", pageLabel.Bounds);
         yield return new("page ›", nextButton.Bounds);
@@ -691,8 +707,9 @@ public sealed class PanelForm : ScaledForm
         return processId != ownProcessId; // the command editor is not a place to type commands into
     }
 
-    void TypeClipboard()
+    internal void TypeClipboard()
     {
+        NoteClipboard(); // what is typed from the clipboard belongs in its history, however it got there
         if (!ClipboardHelper.TryGetText(out var text)) ShowStatus(Messages.ClipboardBusy);
         else if (text != null) SendText(text, markers: false); // typed as it is: {cursor} means nothing here
     }
@@ -711,6 +728,7 @@ public sealed class PanelForm : ScaledForm
             history.Clear();
         }
         ListenToClipboard();
+        NoteClipboard();
         RefreshIfShown();
         SaveState();
     }
@@ -727,11 +745,16 @@ public sealed class PanelForm : ScaledForm
         }
     }
 
-    void OnClipboardChanged()
+    /// <summary>
+    /// Takes in what is on the clipboard now: after each change, and also when the history is turned on or
+    /// the clipboard is typed, so a text copied before that isn't missing.
+    /// </summary>
+    void NoteClipboard()
     {
+        if (!listening) return; // off, or no window yet
         // Our own changes are not news: paste mode borrowing the clipboard, or a copy made in the editor.
         NativeMethods.GetWindowThreadProcessId(NativeMethods.GetClipboardOwner(), out var owner);
-        if (!historyOn || owner == ownProcessId) return;
+        if (owner == ownProcessId) return;
         clipboardTries = 0;
         clipboardTimer.Stop();
         clipboardTimer.Start(); // a moment later: some programs put their formats on it one by one
@@ -743,10 +766,18 @@ public sealed class PanelForm : ScaledForm
         if (!historyOn) return;
         if (!SystemClipboard.TryReadForHistory(Handle, out var text))
         {
-            if (++clipboardTries < 10) clipboardTimer.Start(); // another app has it open
+            if (++clipboardTries < 50) clipboardTimer.Start(); // another app has it open: keep trying for 3 s
             return;
         }
         if (history.Add(text)) RefreshIfShown();
+    }
+
+    /// <summary>Forgets the texts; the history stays on. The clipboard itself is left alone.</summary>
+    internal void ClearCopied()
+    {
+        clipboardTimer.Stop();
+        history.Clear();
+        RefreshIfShown();
     }
 
     void RefreshIfShown()
@@ -765,7 +796,7 @@ public sealed class PanelForm : ScaledForm
             clipboardMenu.Items.Add(t.ClipDelete, null, (_, _) => { history.Remove(entry); RefreshIfShown(); });
             clipboardMenu.Items.Add(new ToolStripSeparator());
         }
-        if (historyOn) clipboardMenu.Items.Add(t.ClipClear, null, (_, _) => { history.Clear(); RefreshIfShown(); });
+        if (historyOn) clipboardMenu.Items.Add(t.ClipClear, null, (_, _) => ClearCopied());
         clipboardMenu.Items.Add(historyOn ? t.ClipTurnOff : t.ClipTurnOn, null, (_, _) => SetClipboardHistory(!historyOn));
         clipboardMenu.Show(Cursor.Position);
     }
@@ -900,6 +931,7 @@ public sealed class PanelForm : ScaledForm
         pickedLanguage = state.Language;
         historyOn = state.ClipboardHistory;
         ListenToClipboard();
+        NoteClipboard();
         if (state.Group.Length > 0) SelectGroup(state.Group);
         if (state.Location is { } saved && PanelState.IsOnScreen(saved, Size, Screen.AllScreens.Select(s => s.WorkingArea)))
             Location = saved;
@@ -1076,7 +1108,7 @@ public sealed class PanelForm : ScaledForm
         }
         if (m.Msg == NativeMethods.WM_CLIPBOARDUPDATE)
         {
-            OnClipboardChanged();
+            NoteClipboard();
             return;
         }
         base.WndProc(ref m);

@@ -73,8 +73,8 @@ public sealed class Texts
             + "Yaz: metni karakter karakter yazar. Hemen her yerde çalışır, panoyu kullanmaz.\n\n"
             + "Yapıştır: metni panoya koyup {0} tuşlarına basar. Uzun komutlarda daha hızlıdır; yazarken karakter kayboluyorsa bunu deneyin.\n\n"
             + "Tuş: gerçek tuşlara basar ({1} klavye). Yazılan karakterleri kabul etmeyen sanal makine ve sunucu konsolları içindir.",
-        AddTip = "Yeni komut ekle",
-        EditTip = "Komutları düzenle: listeyi seçili komutta açar\n\nTek bir komutu doğrudan düzenlemek için ona sağ tıklayın",
+        AddTip = "Komut ekle ya da düzenle\n\nTek bir komutu doğrudan düzenlemek için ona sağ tıklayın",
+        ClipClearTip = "Listedeki metinleri siler. Geçmiş açık kalır.",
         HideTip = "Tepsiye gizle (geri getirmek için tepsideki CmdOps simgesine tıklayın)",
         CloseTip = "Kapat",
         PreviousGroup = "Önceki grup",
@@ -210,8 +210,8 @@ public sealed class Texts
         + "Type: types the text character by character. Works almost everywhere and doesn't use the clipboard.\n\n"
         + "Paste: copies the text and presses {0}. Faster for long commands; try it when typing drops characters.\n\n"
         + "Keys: presses real keys ({1} keyboard). For virtual machine and server consoles that ignore typed characters.";
-    public string AddTip { get; private set; } = "Add a new command";
-    public string EditTip { get; private set; } = "Edit commands: opens the list at the selected command\n\nRight-click a command to edit just that one";
+    public string AddTip { get; private set; } = "Add or edit commands\n\nRight-click a command to edit just that one";
+    public string ClipClearTip { get; private set; } = "Deletes the texts in the list. The history stays on.";
     public string HideTip { get; private set; } = "Hide to the tray (click the CmdOps tray icon to bring it back)";
     public string CloseTip { get; private set; } = "Close";
     public string PreviousGroup { get; private set; } = "Previous group";
