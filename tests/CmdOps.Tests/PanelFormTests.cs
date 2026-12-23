@@ -447,6 +447,25 @@ public class CommandEditorFormTests
     }
 
     [Fact]
+    public void DeleteAll_AsksOnce_ThenKeepsOnlyTheComments_AndABackup()
+    {
+        using var rig = new Rig();
+        rig.Editor.DeleteAll();
+        Assert.Equal(Start, rig.File);
+        Assert.Contains("3", rig.Editor.DeleteAllText);
+
+        rig.Editor.SelectEntry(rig.Entry("Disk")); // doing something else takes the question back
+        rig.Editor.DeleteAll();
+        Assert.Equal(Start, rig.File);
+
+        rig.Editor.DeleteAll();
+        Assert.Equal("# my commands\r\n", rig.File);
+        Assert.Empty(rig.Editor.ListedNames);
+        Assert.Equal(Start, rig.Dir.Read(CommandFile.BackupFileName));
+        Assert.Equal(1, rig.Saves);
+    }
+
+    [Fact]
     public void Delete_AsksOnce_ThenDeletes()
     {
         using var rig = new Rig();

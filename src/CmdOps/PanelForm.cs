@@ -105,7 +105,7 @@ public sealed class PanelForm : ScaledForm
         Controls.Add(searchField);
 
         modeButton = AddButton(ButtonKind.Plain, "", CycleMode);
-        addButton = AddButton(ButtonKind.Icon, Glyphs.Add, () => OpenEditor(null));
+        addButton = AddButton(ButtonKind.Icon, Glyphs.Settings, () => OpenEditor(null));
         hideButton = AddButton(ButtonKind.Icon, Glyphs.Minimize, Hide);
         closeButton = AddButton(ButtonKind.Close, Glyphs.Close, Close);
 

@@ -73,7 +73,7 @@ public sealed class Texts
             + "Yaz: metni karakter karakter yazar. Hemen her yerde çalışır, panoyu kullanmaz.\n\n"
             + "Yapıştır: metni panoya koyup {0} tuşlarına basar. Uzun komutlarda daha hızlıdır; yazarken karakter kayboluyorsa bunu deneyin.\n\n"
             + "Tuş: gerçek tuşlara basar ({1} klavye). Yazılan karakterleri kabul etmeyen sanal makine ve sunucu konsolları içindir.",
-        AddTip = "Komut ekle ya da düzenle\n\nTek bir komutu doğrudan düzenlemek için ona sağ tıklayın",
+        AddTip = "Ayarlar: komut ekle, düzenle, sil\n\nTek bir komutu doğrudan düzenlemek için ona sağ tıklayın",
         ClipClearTip = "Listedeki metinleri siler. Geçmiş açık kalır.",
         HideTip = "Tepsiye gizle (geri getirmek için tepsideki CmdOps simgesine tıklayın)",
         CloseTip = "Kapat",
@@ -171,13 +171,18 @@ public sealed class Texts
         Clear = "Temizle",
         ClearTip = "Kısayolu kaldır",
         Delete = "Sil",
+        DeleteAll = "Tüm komutları sil",
+        ReallyDeleteAll = "{0} komut silinsin mi?",
+        AllDeleted = "Tüm komutlar silindi",
+        Back = "Geri",
+        BackTip = "Panele dön (Esc)",
         ReallyDelete = "Emin misiniz?",
         Add = "Ekle",
         Save = "Kaydet",
         Added = "Eklendi: {0}",
         Saved = "Kaydedildi",
         Deleted = "Silindi: {0}",
-        UnsavedEsc = "Kaydedilmemiş değişiklik var: kapatmak için yeniden Esc",
+        UnsavedEsc = "Kaydedilmemiş değişiklik var: çıkmak için yeniden basın",
 
         // ----- Why a command can't be saved -----
         GiveName = "Komuta bir ad verin",
@@ -210,7 +215,7 @@ public sealed class Texts
         + "Type: types the text character by character. Works almost everywhere and doesn't use the clipboard.\n\n"
         + "Paste: copies the text and presses {0}. Faster for long commands; try it when typing drops characters.\n\n"
         + "Keys: presses real keys ({1} keyboard). For virtual machine and server consoles that ignore typed characters.";
-    public string AddTip { get; private set; } = "Add or edit commands\n\nRight-click a command to edit just that one";
+    public string AddTip { get; private set; } = "Settings: add, edit and delete commands\n\nRight-click a command to edit just that one";
     public string ClipClearTip { get; private set; } = "Deletes the texts in the list. The history stays on.";
     public string HideTip { get; private set; } = "Hide to the tray (click the CmdOps tray icon to bring it back)";
     public string CloseTip { get; private set; } = "Close";
@@ -310,13 +315,18 @@ public sealed class Texts
     public string Clear { get; private set; } = "Clear";
     public string ClearTip { get; private set; } = "Remove the shortcut";
     public string Delete { get; private set; } = "Delete";
+    public string DeleteAll { get; private set; } = "Delete all commands";
+    public string ReallyDeleteAll { get; private set; } = "Delete all {0}?";
+    public string AllDeleted { get; private set; } = "All commands deleted";
+    public string Back { get; private set; } = "Back";
+    public string BackTip { get; private set; } = "Back to the panel (Esc)";
     public string ReallyDelete { get; private set; } = "Really delete?";
     public string Add { get; private set; } = "Add";
     public string Save { get; private set; } = "Save";
     public string Added { get; private set; } = "Added: {0}";
     public string Saved { get; private set; } = "Saved";
     public string Deleted { get; private set; } = "Deleted: {0}";
-    public string UnsavedEsc { get; private set; } = "Unsaved changes: press Esc again to close";
+    public string UnsavedEsc { get; private set; } = "Unsaved changes: press again to leave";
 
     // ----- Why a command can't be saved -----
     public string GiveName { get; private set; } = "Give the command a name";

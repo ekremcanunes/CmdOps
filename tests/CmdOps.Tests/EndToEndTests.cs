@@ -388,6 +388,7 @@ public class EndToEndTests
         {
             using var dir = new TempDir();
             dir.Write(Settings.FileName, "Hotkey = None\r\n");
+            dir.Write(PanelState.FileName, "ClipboardHistory = Off\r\n");
             using var form = new PanelForm(dir.Path, Settings.Load(dir.Path), 1f);
             using var window = new TargetWindow(); // in front, so the button has nowhere else to type
             form.Show();
