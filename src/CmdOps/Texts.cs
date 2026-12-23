@@ -88,6 +88,18 @@ public sealed class Texts
         NoCommands = "Henüz komut yok · bir tane ekle",
         RightClickToEdit = "Düzenlemek için sağ tıklayın",
         SecretTip = "Gizli: panoya hiç konmadan yazılır",
+        ClipTab = "Pano",
+        ClipTabTip = "Son kopyaladığınız metinler. Birine tıklayınca etkin pencereye yazılır.\n\n"
+            + "Yalnızca bellekte tutulur; CmdOps kapanınca silinir. Seçenekler için sağ tıklayın.",
+        ClipOff = "Pano geçmişi kapalı · açmak için tıklayın",
+        ClipEmpty = "Henüz bir şey kopyalanmadı",
+        ClipNoMatches = "Panoda eşleşme yok",
+        ClipRightClick = "Seçenekler için sağ tıklayın",
+        ClipKeep = "Kalıcı komut olarak ekle…",
+        ClipDelete = "Geçmişten sil",
+        ClipClear = "Tümünü temizle",
+        ClipTurnOn = "Pano geçmişini aç",
+        ClipTurnOff = "Pano geçmişini kapat",
         TrayHide = "Gizle",
         TrayShow = "Göster",
         TrayAdd = "Komut ekle…",
@@ -212,6 +224,18 @@ public sealed class Texts
     public string NoCommands { get; private set; } = "No commands yet · add one";
     public string RightClickToEdit { get; private set; } = "Right-click to edit";
     public string SecretTip { get; private set; } = "Secret: typed without ever touching the clipboard";
+    public string ClipTab { get; private set; } = "Clipboard";
+    public string ClipTabTip { get; private set; } = "The texts you copied last. Click one to type it into the active window.\n\n"
+        + "Kept in memory only, and gone when CmdOps closes. Right-click for options.";
+    public string ClipOff { get; private set; } = "Clipboard history is off · click to turn it on";
+    public string ClipEmpty { get; private set; } = "Nothing copied yet";
+    public string ClipNoMatches { get; private set; } = "No matches on the clipboard";
+    public string ClipRightClick { get; private set; } = "Right-click for options";
+    public string ClipKeep { get; private set; } = "Add as a command…";
+    public string ClipDelete { get; private set; } = "Delete from the history";
+    public string ClipClear { get; private set; } = "Clear all";
+    public string ClipTurnOn { get; private set; } = "Turn clipboard history on";
+    public string ClipTurnOff { get; private set; } = "Turn clipboard history off";
     public string TrayHide { get; private set; } = "Hide";
     public string TrayShow { get; private set; } = "Show";
     public string TrayAdd { get; private set; } = "Add a command…";

@@ -366,6 +366,55 @@ public class EndToEndTests
         finally { clipboard.Restore(mine); }
     });
 
+    // Copies in another process, since the panel ignores copies made by its own.
+    static void CopyElsewhere(string text, string? mark = null)
+    {
+        var script = "Add-Type -A System.Windows.Forms; $d = New-Object Windows.Forms.DataObject; $d.SetText('" + text + "');"
+            + (mark == null ? "" : "$d.SetData('" + mark + "', $false, (New-Object IO.MemoryStream(,[byte[]](0,0,0,0))));")
+            + "[Windows.Forms.Clipboard]::SetDataObject($d, $true, 10, 50)";
+        using var p = Process.Start(new ProcessStartInfo("powershell.exe", "-NoProfile -STA -Command \"" + script + "\"")
+            { UseShellExecute = false, CreateNoWindow = true })!;
+        while (!p.WaitForExit(20)) Application.DoEvents();
+        Assert.Equal(0, p.ExitCode);
+        TargetWindow.Pump(400);
+    }
+
+    [EndToEndFact]
+    public void History_FollowsTheRealClipboard_ButNotWhatAsksToBeLeftOut() => Sta.Run(() =>
+    {
+        using var clipboard = new SystemClipboard();
+        Assert.True(clipboard.TryCapture(out var mine));
+        try
+        {
+            using var dir = new TempDir();
+            dir.Write(Settings.FileName, "Hotkey = None\r\n");
+            using var form = new PanelForm(dir.Path, Settings.Load(dir.Path), 1f);
+            form.Show();
+            form.SelectGroup(ClipboardHistory.Group);
+
+            CopyElsewhere("before it was on");
+            form.SetClipboardHistory(true);
+            CopyElsewhere("uptime");
+            CopyElsewhere("password one", "ExcludeClipboardContentFromMonitorProcessing");
+            CopyElsewhere("password two", "CanIncludeInClipboardHistory");
+            Clipboard.SetText("our own copy");
+            TargetWindow.Pump(300);
+            CopyElsewhere("df -h");
+            Assert.Equal(new[] { "df -h", "uptime" }, form.VisibleCommandNames);
+
+            form.SetClipboardHistory(false);
+            CopyElsewhere("after it was off");
+            form.SetClipboardHistory(true);
+            Assert.Empty(form.VisibleCommandNames);
+
+            form.AddCopied("never on disk");
+            form.Close();
+            foreach (var file in Directory.GetFiles(dir.Path)) Assert.DoesNotContain("never on disk", File.ReadAllText(file));
+            Assert.Contains("ClipboardHistory = On", dir.Read(PanelState.FileName));
+        }
+        finally { clipboard.Restore(mine); }
+    });
+
     [EndToEndFact]
     public void Clipboard_AnImage_SurvivesBeingBorrowed() => Sta.Run(() =>
     {

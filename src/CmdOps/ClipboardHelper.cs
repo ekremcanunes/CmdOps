@@ -70,6 +70,39 @@ public sealed class SystemClipboard : IClipboardPort, IDisposable
 
     OwnerWindow? owner;
 
+    // How programs, password managers above all, say "don't keep this in a history".
+    static readonly uint ExcludeFormat = NativeMethods.RegisterClipboardFormat("ExcludeClipboardContentFromMonitorProcessing");
+    static readonly uint IgnoreFormat = NativeMethods.RegisterClipboardFormat("Clipboard Viewer Ignore");
+    static readonly uint HistoryFormat = NativeMethods.RegisterClipboardFormat("CanIncludeInClipboardHistory");
+
+    /// <summary>
+    /// The text for the clipboard history. False if another app holds the clipboard right now: try again in
+    /// a moment. Null if there is no text, or its owner asked for it not to be kept. The mark and the text
+    /// are read in one go, so a password can't slip in between the two.
+    /// </summary>
+    public static bool TryReadForHistory(IntPtr window, out string? text)
+    {
+        text = null;
+        if (!NativeMethods.OpenClipboard(window)) return false;
+        try
+        {
+            if (NativeMethods.IsClipboardFormatAvailable(ExcludeFormat) || NativeMethods.IsClipboardFormatAvailable(IgnoreFormat)) return true;
+            if (NativeMethods.IsClipboardFormatAvailable(HistoryFormat))
+            {
+                var allowed = Read(HistoryFormat, 64);
+                if (allowed == null || Array.TrueForAll(allowed, b => b == 0)) return true;
+            }
+
+            var bytes = Read(NativeMethods.CF_UNICODETEXT, 4 * 1024 * 1024);
+            if (bytes == null) return true;
+            var s = System.Text.Encoding.Unicode.GetString(bytes);
+            var end = s.IndexOf('\0');
+            text = end < 0 ? s : s.Substring(0, end);
+            return true;
+        }
+        finally { NativeMethods.CloseClipboard(); }
+    }
+
     public bool TryCapture(out object? snapshot)
     {
         snapshot = null;

@@ -100,11 +100,11 @@ public class PanelFormTests : IDisposable
     // ----- Groups -----
 
     [Fact]
-    public void Groups_NoHeadersInTheFile_NoChips()
+    public void Groups_NoHeadersInTheFile_OnlyAllAndClipboard()
     {
         WriteCommands(Numbered(3));
         using var form = Form();
-        Assert.Empty(form.GroupChips);
+        Assert.Equal(new[] { "All", "Clipboard" }, form.GroupChips);
     }
 
     [Fact]
@@ -112,7 +112,7 @@ public class PanelFormTests : IDisposable
     {
         WriteCommands(Grouped);
         using var form = Form();
-        Assert.Equal(new[] { "All", "Docker", "Kubernetes" }, form.GroupChips);
+        Assert.Equal(new[] { "All", "Docker", "Kubernetes", "Clipboard" }, form.GroupChips);
         Assert.Equal(new[] { "Disk", "Containers", "Follow logs", "Pods" }, form.VisibleCommandNames);
     }
 
@@ -155,19 +155,17 @@ public class PanelFormTests : IDisposable
         form.Reload();
 
         Assert.Equal("", form.SelectedGroup);
-        Assert.Equal(new[] { "All", "Docker" }, form.GroupChips);
+        Assert.Equal(new[] { "All", "Docker", "Clipboard" }, form.GroupChips);
     }
 
     [Fact]
-    public void Groups_AddARowToThePanel_OnlyWhenThereAreGroups()
+    public void Groups_DoNotChangeTheSizeOfThePanel()
     {
         WriteCommands(Numbered(3));
         using var plain = Form();
         WriteCommands(Grouped);
         using var grouped = Form();
-
-        Assert.Equal(plain.PanelPreferredSize.Width, grouped.PanelPreferredSize.Width);
-        Assert.True(grouped.PanelPreferredSize.Height > plain.PanelPreferredSize.Height);
+        Assert.Equal(plain.PanelPreferredSize, grouped.PanelPreferredSize);
     }
 
     // ----- Layout: nothing overlaps, nothing sticks out, at any scale -----

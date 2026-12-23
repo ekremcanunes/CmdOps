@@ -51,7 +51,12 @@ public sealed class PanelForm : ScaledForm
 
     IReadOnlyList<CommandEntry> commands = Array.Empty<CommandEntry>();
     IReadOnlyList<CommandGroup> groups = Array.Empty<CommandGroup>();
-    string selectedGroup = ""; // "" shows every group
+    string selectedGroup = ""; // "" shows every group, ClipboardHistory.Group the clipboard tab
+    readonly ClipboardHistory history = new();
+    readonly Timer clipboardTimer = new() { Interval = 60 };
+    readonly ContextMenuStrip clipboardMenu = new();
+    bool historyOn, listening;
+    int clipboardTries;
     int chipOffset;            // first chip shown, when they don't all fit
     Rectangle chipRow;
     IntPtr target;             // the window that had focus when the search box was clicked
@@ -101,7 +106,7 @@ public sealed class PanelForm : ScaledForm
 
         modeButton = AddButton(ButtonKind.Plain, "", CycleMode);
         addButton = AddButton(ButtonKind.Icon, Glyphs.Add, () => OpenEditor(null));
-        editButton = AddButton(ButtonKind.Icon, Glyphs.Edit, () => OpenEditor(pager.SelectedEntry)); // + is for a new one
+        editButton = AddButton(ButtonKind.Icon, Glyphs.Edit, () => OpenEditor(OnClipboardTab ? null : pager.SelectedEntry)); // + is for a new one
         hideButton = AddButton(ButtonKind.Icon, Glyphs.Minimize, Hide);
         closeButton = AddButton(ButtonKind.Close, Glyphs.Close, Close);
 
@@ -118,13 +123,22 @@ public sealed class PanelForm : ScaledForm
         {
             var tile = new FlatButton(Ui, ButtonKind.Tile);
             tile.Pressed += (_, _) => { if (tile.Tag is CommandEntry e) SendEntry(e); };
-            tile.RightPressed += (_, _) => { if (tile.Tag is CommandEntry e) OpenEditor(e); };
+            tile.RightPressed += (_, _) =>
+            {
+                if (tile.Tag is not CommandEntry e) return;
+                if (ClipboardHistory.Owns(e)) ShowClipboardMenu(e);
+                else OpenEditor(e);
+            };
             tile.MouseWheel += OnWheel;
             tiles[i] = tile;
             Controls.Add(tile);
         }
 
-        noMatches = AddButton(ButtonKind.Plain, Glyphs.Add, () => OpenEditor(null, newName: searchBox.Text.Trim()));
+        noMatches = AddButton(ButtonKind.Plain, Glyphs.Add, () =>
+        {
+            if (!OnClipboardTab) OpenEditor(null, newName: searchBox.Text.Trim());
+            else if (!historyOn) SetClipboardHistory(true);
+        });
         noMatches.MouseWheel += OnWheel;
         noMatches.Shown = false;
 
@@ -145,6 +159,7 @@ public sealed class PanelForm : ScaledForm
         focusTimer.Tick += (_, _) => SendPendingText();
         reloadTimer.Tick += (_, _) => { reloadTimer.Stop(); Reload(); };
         uiTimer.Tick += (_, _) => OnUiTick();
+        clipboardTimer.Tick += (_, _) => ReadClipboard();
 
         ApplySettings();
         LoadCommands();
@@ -169,7 +184,9 @@ public sealed class PanelForm : ScaledForm
         tooltip.SetToolTip(nextButton, t.NextPage);
         tooltip.SetToolTip(clipButton, t.TypeClipboardTip);
         clipButton.Text = t.TypeClipboard;
-        if (chips.Count > 0) chips[0].Text = t.AllGroups;
+        chips[0].Text = t.AllGroups;
+        chips[chips.Count - 1].Text = t.ClipTab;
+        tooltip.SetToolTip(chips[chips.Count - 1], t.ClipTabTip);
         UpdateModeButton();
         UpdateSearchHint();
 
@@ -421,7 +438,7 @@ public sealed class PanelForm : ScaledForm
         var document = CommandFile.LoadDocument(baseDir);
         commands = document.Entries;
         groups = document.Groups;
-        if (!groups.Any(g => CommandDocument.SameGroup(g.Name, selectedGroup))) selectedGroup = "";
+        if (!OnClipboardTab && !groups.Any(g => CommandDocument.SameGroup(g.Name, selectedGroup))) selectedGroup = "";
         contextWindow = IntPtr.Zero; // the rules may have changed: look at the window in front again
 
         foreach (var chip in chips)
@@ -430,11 +447,12 @@ public sealed class PanelForm : ScaledForm
             chip.Dispose();
         }
         chips.Clear();
-        if (groups.Count > 0)
-        {
-            AddChip(Lang.T.AllGroups, "");
-            foreach (var group in groups) AddChip(group.Name, group.Name);
-        }
+        AddChip(Lang.T.AllGroups, "");
+        foreach (var group in groups) AddChip(group.Name, group.Name);
+        AddChip(Lang.T.ClipTab, ClipboardHistory.Group);
+        var clipboardChip = chips[chips.Count - 1];
+        tooltip.SetToolTip(clipboardChip, Lang.T.ClipTabTip);
+        clipboardChip.RightPressed += (_, _) => ShowClipboardMenu(null);
         RefreshResults();
     }
 
@@ -452,7 +470,8 @@ public sealed class PanelForm : ScaledForm
 
     internal void SelectGroup(string group)
     {
-        selectedGroup = groups.FirstOrDefault(g => CommandDocument.SameGroup(g.Name, group))?.Name ?? "";
+        selectedGroup = group == ClipboardHistory.Group ? group
+            : groups.FirstOrDefault(g => CommandDocument.SameGroup(g.Name, group))?.Name ?? "";
         foreach (var chip in chips) chip.Selected = CommandDocument.SameGroup(GroupOf(chip), selectedGroup);
         PlaceChips();
         RefreshResults();
@@ -467,7 +486,15 @@ public sealed class PanelForm : ScaledForm
 
     void RefreshResults()
     {
-        // A search looks everywhere; the chips only narrow the list while the box is empty.
+        if (OnClipboardTab)
+        {
+            pager.SetResults(CommandSearch.Filter(history.Items, searchBox.Text));
+            foreach (var chip in chips) chip.Selected = GroupOf(chip) == ClipboardHistory.Group;
+            RenderPage();
+            return;
+        }
+
+        // A search looks through every command; the chips only narrow the list while the box is empty.
         var searching = searchBox.Text.Trim().Length > 0;
         var source = searching || selectedGroup.Length == 0
             ? commands
@@ -491,11 +518,13 @@ public sealed class PanelForm : ScaledForm
             {
                 var entry = page[i];
                 tile.Text = entry.Name;
-                tile.Detail = entry.IsSecret ? SecretBox.Mask : entry.Text;
+                var copied = ClipboardHistory.Owns(entry);
+                tile.Detail = copied ? "" : entry.IsSecret ? SecretBox.Mask : entry.Text; // a copied text is its own name
                 tile.Badge = entry.Hotkey?.ToString() ?? "";
                 tile.Tag = entry;
                 tile.Selected = searchBox.Focused && i == pager.SelectedOnPage;
-                tooltip.SetToolTip(tile, (entry.IsSecret ? Lang.T.SecretTip : entry.Text) + "\n\n" + Lang.T.RightClickToEdit);
+                tooltip.SetToolTip(tile, copied ? Shorten(entry.Text) + "\n\n" + Lang.T.ClipRightClick
+                    : (entry.IsSecret ? Lang.T.SecretTip : entry.Text) + "\n\n" + Lang.T.RightClickToEdit);
                 tile.Shown = true;
             }
             else
@@ -507,7 +536,11 @@ public sealed class PanelForm : ScaledForm
         }
 
         noMatches.Shown = page.Count == 0;
-        noMatches.Text = searchBox.Text.Trim().Length > 0 ? Lang.T.NoMatches : Lang.T.NoCommands;
+        var searching = searchBox.Text.Trim().Length > 0;
+        noMatches.Glyph = OnClipboardTab ? Glyphs.Paste : Glyphs.Add;
+        noMatches.Text = !OnClipboardTab ? (searching ? Lang.T.NoMatches : Lang.T.NoCommands)
+            : !historyOn ? Lang.T.ClipOff
+            : searching ? Lang.T.ClipNoMatches : Lang.T.ClipEmpty;
         pageLabel.Text = pager.PageLabel;
         prevButton.Enabled = pager.Page > 0;
         nextButton.Enabled = pager.Page < pager.PageCount - 1;
@@ -518,6 +551,8 @@ public sealed class PanelForm : ScaledForm
         pager.ChangePage(e.Delta > 0 ? -1 : 1);
         RenderPage();
     }
+
+    static string Shorten(string text) => text.Length <= 600 ? text : text.Substring(0, 600) + "…";
 
     void OnChipWheel(object? s, MouseEventArgs e) => StepGroup(e.Delta > 0 ? -1 : 1);
 
@@ -535,6 +570,9 @@ public sealed class PanelForm : ScaledForm
     internal string[] GroupChips => chips.Select(c => c.Text).ToArray();
     internal string SelectedGroup => selectedGroup;
     internal void SetSearchText(string text) => searchBox.Text = text;
+    internal string EmptyText => noMatches.Shown ? noMatches.Text : "";
+    internal bool ClipboardHistoryOn => historyOn;
+    internal void AddCopied(string text) { if (history.Add(text)) RefreshIfShown(); }
 
     /// <summary>Every control that is on show, with its place in the window.</summary>
     internal IEnumerable<KeyValuePair<string, Rectangle>> Places()
@@ -579,7 +617,8 @@ public sealed class PanelForm : ScaledForm
 
     void SendEntry(CommandEntry entry)
     {
-        if (!entry.IsSecret) SendText(entry.Text);
+        if (ClipboardHistory.Owns(entry)) SendText(entry.Text, markers: false);
+        else if (!entry.IsSecret) SendText(entry.Text);
         else if (SecretBox.TryUnprotect(entry.Text, out var plain)) SendText(plain, markers: false, secret: true);
         else ShowStatus(Messages.CannotUnlock); // the file came from another PC or Windows account
     }
@@ -642,6 +681,86 @@ public sealed class PanelForm : ScaledForm
         else if (text != null) SendText(text, markers: false); // typed as it is: {cursor} means nothing here
     }
 
+    // ----- Clipboard history -----
+
+    bool OnClipboardTab => selectedGroup == ClipboardHistory.Group;
+
+    /// <summary>Turning it off forgets everything, and Windows stops telling us about the clipboard.</summary>
+    internal void SetClipboardHistory(bool on)
+    {
+        historyOn = on;
+        if (!on)
+        {
+            clipboardTimer.Stop();
+            history.Clear();
+        }
+        ListenToClipboard();
+        RefreshIfShown();
+        SaveState();
+    }
+
+    void ListenToClipboard()
+    {
+        var wanted = historyOn && IsHandleCreated;
+        if (wanted == listening) return;
+        if (wanted) listening = NativeMethods.AddClipboardFormatListener(Handle);
+        else
+        {
+            if (IsHandleCreated) NativeMethods.RemoveClipboardFormatListener(Handle);
+            listening = false;
+        }
+    }
+
+    void OnClipboardChanged()
+    {
+        // Our own changes are not news: paste mode borrowing the clipboard, or a copy made in the editor.
+        NativeMethods.GetWindowThreadProcessId(NativeMethods.GetClipboardOwner(), out var owner);
+        if (!historyOn || owner == ownProcessId) return;
+        clipboardTries = 0;
+        clipboardTimer.Stop();
+        clipboardTimer.Start(); // a moment later: some programs put their formats on it one by one
+    }
+
+    void ReadClipboard()
+    {
+        clipboardTimer.Stop();
+        if (!historyOn) return;
+        if (!SystemClipboard.TryReadForHistory(Handle, out var text))
+        {
+            if (++clipboardTries < 10) clipboardTimer.Start(); // another app has it open
+            return;
+        }
+        if (history.Add(text)) RefreshIfShown();
+    }
+
+    void RefreshIfShown()
+    {
+        if (OnClipboardTab) RefreshResults();
+    }
+
+    /// <param name="entry">The text that was right-clicked. Null: the tab itself.</param>
+    void ShowClipboardMenu(CommandEntry? entry)
+    {
+        var t = Lang.T;
+        clipboardMenu.Items.Clear();
+        if (entry != null)
+        {
+            clipboardMenu.Items.Add(t.ClipKeep, null, (_, _) => OpenEditor(null, newText: entry.Text));
+            clipboardMenu.Items.Add(t.ClipDelete, null, (_, _) => { history.Remove(entry); RefreshIfShown(); });
+            clipboardMenu.Items.Add(new ToolStripSeparator());
+        }
+        if (historyOn) clipboardMenu.Items.Add(t.ClipClear, null, (_, _) => { history.Clear(); RefreshIfShown(); });
+        clipboardMenu.Items.Add(historyOn ? t.ClipTurnOff : t.ClipTurnOn, null, (_, _) => SetClipboardHistory(!historyOn));
+        clipboardMenu.Show(Cursor.Position);
+    }
+
+    // The panel is never the active window, so the menu isn't told about clicks elsewhere: look for them.
+    void CloseMenuOnOutsideClick()
+    {
+        var clicked = NativeMethods.GetAsyncKeyState(NativeMethods.VK_LBUTTON) != 0 | NativeMethods.GetAsyncKeyState(NativeMethods.VK_RBUTTON) < 0;
+        if (clicked && clipboardMenu.Visible && !clipboardMenu.Bounds.Contains(Cursor.Position)) clipboardMenu.Close();
+    }
+
     // ----- Global shortcuts -----
 
     void ApplyHotkeys()
@@ -681,7 +800,7 @@ public sealed class PanelForm : ScaledForm
     // ----- The command editor -----
 
     /// <param name="entry">The command to open. Null: a new one.</param>
-    void OpenEditor(CommandEntry? entry, string? newName = null)
+    void OpenEditor(CommandEntry? entry, string? newName = null, string? newText = null)
     {
         if (editor == null || editor.IsDisposed)
         {
@@ -693,7 +812,7 @@ public sealed class PanelForm : ScaledForm
         }
 
         if (entry != null) editor.SelectEntry(entry);
-        else editor.StartNew(newName, selectedGroup);
+        else editor.StartNew(newName, OnClipboardTab ? "" : selectedGroup, newText);
         editor.Show();
         editor.Activate();
         NativeMethods.SetForegroundWindow(editor.Handle);
@@ -720,13 +839,15 @@ public sealed class PanelForm : ScaledForm
             Invalidate(new Rectangle(0, 0, ClientSize.Width, Ui.Px(3)));
         }
 
+        if (clipboardMenu.Visible) CloseMenuOnOutsideClick();
         if (++tick % 3 == 0) FollowWindow();
     }
 
     /// <summary>Shows the group that goes with the window in front, when a group has a rule for it.</summary>
     void FollowWindow()
     {
-        if (!groups.Any(g => g.Match.Count > 0)) return;
+        // The clipboard tab stays: copying in one window and typing in another is what it is for.
+        if (OnClipboardTab || !groups.Any(g => g.Match.Count > 0)) return;
 
         var foreground = NativeMethods.GetForegroundWindow();
         if (foreground == Handle || !IsUsable(foreground)) return;
@@ -761,6 +882,8 @@ public sealed class PanelForm : ScaledForm
 
         var state = PanelState.Load(baseDir);
         pickedLanguage = state.Language;
+        historyOn = state.ClipboardHistory;
+        ListenToClipboard();
         if (state.Group.Length > 0) SelectGroup(state.Group);
         if (state.Location is { } saved && PanelState.IsOnScreen(saved, Size, Screen.AllScreens.Select(s => s.WorkingArea)))
             Location = saved;
@@ -778,7 +901,14 @@ public sealed class PanelForm : ScaledForm
 
     void SaveState()
     {
-        if (shown) new PanelState { Location = Location, Group = selectedGroup, Language = pickedLanguage }.TrySave(baseDir);
+        if (!shown) return;
+        new PanelState
+        {
+            Location = Location,
+            Group = OnClipboardTab ? "" : selectedGroup,
+            Language = pickedLanguage,
+            ClipboardHistory = historyOn,
+        }.TrySave(baseDir);
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
@@ -896,11 +1026,14 @@ public sealed class PanelForm : ScaledForm
         rounded = NativeMethods.SetFrameAttribute(Handle, NativeMethods.DWMWA_WINDOW_CORNER_PREFERENCE, NativeMethods.DWMWCP_ROUND);
         if (rounded) NativeMethods.SetFrameAttribute(Handle, NativeMethods.DWMWA_BORDER_COLOR, Theme.ColorRef(Theme.Border));
         ApplyHotkeys();
+        ListenToClipboard();
     }
 
     protected override void OnHandleDestroyed(EventArgs e)
     {
         hotkeys.Clear();
+        if (listening) NativeMethods.RemoveClipboardFormatListener(Handle);
+        listening = false;
         base.OnHandleDestroyed(e);
     }
 
@@ -925,6 +1058,11 @@ public sealed class PanelForm : ScaledForm
             hotkeys.Handle(m.WParam.ToInt32());
             return;
         }
+        if (m.Msg == NativeMethods.WM_CLIPBOARDUPDATE)
+        {
+            OnClipboardChanged();
+            return;
+        }
         base.WndProc(ref m);
     }
 
@@ -936,6 +1074,8 @@ public sealed class PanelForm : ScaledForm
             statusTimer.Dispose();
             focusTimer.Dispose();
             reloadTimer.Dispose();
+            clipboardTimer.Dispose();
+            clipboardMenu.Dispose();
             watcher?.Dispose();
             if (editor != null && !editor.IsDisposed) editor.Dispose();
             sender.Dispose();
