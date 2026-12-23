@@ -1,0 +1,125 @@
+using System;
+using System.IO;
+using System.Linq;
+using Xunit;
+
+namespace CmdOps.Tests;
+
+public class ClipboardHistoryTests
+{
+    [Fact]
+    public void Add_NewestFirst_AndTheSameTextOnlyOnce()
+    {
+        var h = new ClipboardHistory();
+        foreach (var text in new[] { "a", "b", "c", "a" }) Assert.True(h.Add(text));
+        Assert.Equal(new[] { "a", "c", "b" }, h.Items.Select(i => i.Text));
+    }
+
+    [Fact]
+    public void Add_ForgetsTheOldestWhenFull()
+    {
+        var h = new ClipboardHistory();
+        for (var i = 1; i <= ClipboardHistory.Capacity + 3; i++) h.Add("t" + i);
+        Assert.Equal(ClipboardHistory.Capacity, h.Items.Count);
+        Assert.Equal("t23", h.Items[0].Text);
+        Assert.Equal("t4", h.Items[h.Items.Count - 1].Text);
+    }
+
+    [Fact]
+    public void Add_SkipsBlankAndVeryLongTexts()
+    {
+        var h = new ClipboardHistory();
+        Assert.False(h.Add(null));
+        Assert.False(h.Add(" \r\n\t"));
+        Assert.False(h.Add(new string('x', ClipboardHistory.MaxLength + 1)));
+        Assert.Empty(h.Items);
+    }
+
+    [Fact]
+    public void Add_KeepsTheTextExactly_AndShowsItOnOneLine()
+    {
+        var h = new ClipboardHistory();
+        h.Add("  one\r\n\ttwo  three ");
+        Assert.Equal("  one\r\n\ttwo  three ", h.Items[0].Text);
+        Assert.Equal("one two three", h.Items[0].Name);
+    }
+
+    // ----- On the panel -----
+
+    static PanelForm Form(TempDir dir) => new(dir.Path, Settings.Default, 1f);
+
+    [Fact]
+    public void Panel_StartsOff_AndSaysHowToTurnItOn()
+    {
+        using var dir = new TempDir();
+        using var form = Form(dir);
+        form.SelectGroup(ClipboardHistory.Group);
+        Assert.False(form.ClipboardHistoryOn);
+        Assert.Equal(Lang.T.ClipOff, form.EmptyText);
+        form.SetClipboardHistory(true);
+        Assert.Equal(Lang.T.ClipEmpty, form.EmptyText);
+    }
+
+    [Fact]
+    public void Panel_CopiedTextsStayOnTheirOwnTab()
+    {
+        using var dir = new TempDir();
+        dir.Write(CommandFile.UserFileName, "Disk = df -h\r\n");
+        using var form = Form(dir);
+        form.SetClipboardHistory(true);
+        form.AddCopied("copied secret");
+
+        Assert.Equal(new[] { "Disk" }, form.VisibleCommandNames);
+        form.SetSearchText("copied");
+        Assert.Empty(form.VisibleCommandNames); // a search among the commands doesn't show it either
+
+        form.SetSearchText("");
+        form.SelectGroup(ClipboardHistory.Group);
+        Assert.Equal(new[] { "copied secret" }, form.VisibleCommandNames);
+        form.SetSearchText("disk");
+        Assert.Empty(form.VisibleCommandNames);
+        Assert.Equal(Lang.T.ClipNoMatches, form.EmptyText);
+    }
+
+    [Fact]
+    public void Panel_TurningItOff_ForgetsEverything()
+    {
+        using var dir = new TempDir();
+        using var form = Form(dir);
+        form.SelectGroup(ClipboardHistory.Group);
+        form.SetClipboardHistory(true);
+        form.AddCopied("x");
+        form.SetClipboardHistory(false);
+        form.SetClipboardHistory(true);
+        Assert.Empty(form.VisibleCommandNames);
+    }
+
+    [Fact]
+    public void Panel_ReloadStaysOnTheClipboardTab()
+    {
+        using var dir = new TempDir();
+        using var form = Form(dir);
+        form.SetClipboardHistory(true);
+        form.SelectGroup(ClipboardHistory.Group);
+        form.AddCopied("x");
+        form.Reload();
+        Assert.Equal(new[] { "x" }, form.VisibleCommandNames);
+    }
+
+    [Fact]
+    public void State_RemembersOnlyTheSwitch()
+    {
+        Assert.False(PanelState.Parse("").ClipboardHistory);
+        Assert.True(PanelState.Parse(new PanelState { ClipboardHistory = true }.Format()).ClipboardHistory);
+    }
+
+    [Fact]
+    public void Editor_KeepsACopiedText_AsANewCommand()
+    {
+        using var dir = new TempDir();
+        using var editor = new CommandEditorForm(dir.Path, null, () => { }, 1f);
+        editor.StartNew(null, "", "docker ps\r\n");
+        Assert.Equal("docker ps ", editor.CommandText);
+        Assert.Equal("", editor.NameText);
+    }
+}

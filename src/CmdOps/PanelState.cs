@@ -21,6 +21,8 @@ public sealed class PanelState
     public string Group { get; set; } = "";
     /// <summary>The language picked in the app. Null until one is picked: then it follows Windows.</summary>
     public Language? Language { get; set; }
+    /// <summary>The clipboard history is on. Only the switch is remembered, never what was copied.</summary>
+    public bool ClipboardHistory { get; set; }
 
     public static PanelState Parse(string content)
     {
@@ -36,6 +38,7 @@ public sealed class PanelState
             if (Is(key, "X") && TryInt(value, out var parsedX)) x = parsedX;
             else if (Is(key, "Y") && TryInt(value, out var parsedY)) y = parsedY;
             else if (Is(key, "Group")) state.Group = value;
+            else if (Is(key, "ClipboardHistory")) state.ClipboardHistory = Is(value, "On");
             else if (Is(key, "Language") && Lang.TryParse(value, out var language)) state.Language = language;
         }
         if (x.HasValue && y.HasValue) state.Location = new Point(x.Value, y.Value);
@@ -51,6 +54,7 @@ public sealed class PanelState
             text.Append("Y = ").Append(p.Y.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
         }
         if (Group.Length > 0) text.Append("Group = ").Append(Group).Append("\r\n");
+        if (ClipboardHistory) text.Append("ClipboardHistory = On\r\n");
         if (Language is { } language) text.Append("Language = ").Append(Lang.Code(language)).Append("\r\n");
         return text.ToString();
     }

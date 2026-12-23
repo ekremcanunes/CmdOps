@@ -93,11 +93,11 @@ public class LanguageTests : IDisposable
 
         form.SetLanguage(Language.Turkish);
         Assert.Equal("Yaz", form.ModeText);
-        Assert.Equal(new[] { "Tümü", "Docker" }, form.GroupChips);
+        Assert.Equal(new[] { "Tümü", "Docker", "Pano" }, form.GroupChips);
         Assert.Contains("sağ tıklayın", form.VisibleTips.Single());
 
         form.SetLanguage(Language.English);
-        Assert.Equal(new[] { "All", "Docker" }, form.GroupChips);
+        Assert.Equal(new[] { "All", "Docker", "Clipboard" }, form.GroupChips);
     }
 
     [Fact]

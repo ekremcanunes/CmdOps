@@ -875,12 +875,14 @@ public sealed class CommandEditorForm : ScaledForm
     // ----- Opening from the panel -----
 
     /// <summary>A blank command, ready to type. Unsaved typing is left alone.</summary>
-    public void StartNew(string? name, string? group)
+    /// <param name="text">Fills in the command, e.g. from the clipboard history. Counts as typed, so it isn't lost.</param>
+    public void StartNew(string? name, string? group, string? text = null)
     {
         FollowOutsideChanges();
         if (IsDirty) return;
         RebuildList(null);
         BeginNew(name, group);
+        if (text != null) commandBox.Text = CommandEditing.CleanText(text);
         nameBox.Select();
     }
 

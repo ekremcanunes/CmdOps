@@ -53,9 +53,22 @@ A search always looks through every group.
 
 The **Type clipboard** button types out whatever is on your local clipboard. That comes in handy when the VDI has clipboard sharing turned off.
 
+### Clipboard history
+
+The **Clipboard** tab lists the last 20 texts you copied, newest first. Click one and it is typed into your window, so it also gets into a VDI that has clipboard sharing turned off. Line breaks become spaces and Enter is never pressed.
+
+![The Clipboard tab with four copied texts](docs/images/clipboard.png)
+
+It is off until you click the tab and turn it on. Right-click a text to add it as a command or delete it. Right-click the tab to clear the list or turn the history off.
+
+- The texts are kept in memory only. They are never written to disk, and they are gone when you close CmdOps or turn the history off. Only the on/off choice is remembered.
+- Texts that a password manager marks as private are left out, and so is anything you copy inside CmdOps itself.
+- A password copied from somewhere that doesn't mark it, like a web page or a text file, **does** show up in the list. Delete it, or keep the history off.
+- While the tab is open, the search box searches the copied texts. They never show up in a search from the other tabs.
+
 ### Groups
 
-Once your list has groups, a row of chips appears under the search box: **All**, then one per group. Click a chip to see only that group. The mouse wheel over the chips steps through them.
+The chips under the search box are the tabs: **All**, one for each group in your list, and **Clipboard**. Click a chip to see only that group. The mouse wheel over the chips steps through them.
 
 A group can follow the window you're in. Give it a piece of the window title (or the program name) and the panel switches to that group whenever such a window comes to the front. `prod` could bring up your production commands as soon as you click into a terminal titled `root@prod-db-01`. Picking a chip yourself still works; your pick stays until you switch windows.
 
@@ -234,7 +247,8 @@ The windows are drawn for the scale of the monitor they're on (per-monitor DPI),
 ## What it doesn't do
 
 - **No keyboard hooks.** It never listens to what you type in other windows. The only input it reacts to is clicks and the mouse wheel on the panel itself, the keys you type into its own windows, and the shortcuts you've set, which Windows reports one combination at a time.
-- **No network access.** The only files it writes are next to the exe: `commands.txt` and `commands.txt.bak` when you add or change a command, and `state.ini`, which remembers where the panel was and the language. `settings.ini` is yours; it is read, never written.
+- **No reading the clipboard behind your back.** It looks at the clipboard when you click **Type clipboard** or use Paste mode. It only follows what you copy while the [clipboard history](#clipboard-history) is on.
+- **No network access.** The only files it writes are next to the exe: `commands.txt` and `commands.txt.bak` when you add or change a command, and `state.ini`, which remembers where the panel was, the language and whether the clipboard history is on. `settings.ini` is yours; it is read, never written.
 - **No autostart.** It only runs when you launch it.
 
 The command list is a plain text file. Mark passwords as [secret](#passwords), so they are encrypted in it.

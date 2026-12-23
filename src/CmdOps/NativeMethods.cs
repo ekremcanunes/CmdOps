@@ -16,6 +16,7 @@ internal static class NativeMethods
     public const uint KEYEVENTF_UNICODE = 0x4;     // wScan is a character, not a key: independent of keyboard layout
     public const uint KEYEVENTF_SCANCODE = 0x8;    // wScan is a physical key position; wVk is ignored
 
+    public const ushort VK_LBUTTON = 0x01, VK_RBUTTON = 0x02;
     public const ushort VK_SHIFT = 0x10;
     public const ushort VK_CONTROL = 0x11;
     public const ushort VK_MENU = 0x12; // Alt
@@ -270,6 +271,25 @@ internal static class NativeMethods
 
     [DllImport("user32.dll")]
     public static extern uint EnumClipboardFormats(uint format);
+
+    /// <summary>Sent to registered windows after the clipboard changed.</summary>
+    public const int WM_CLIPBOARDUPDATE = 0x031D;
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool AddClipboardFormatListener(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool RemoveClipboardFormatListener(IntPtr hWnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool IsClipboardFormatAvailable(uint format);
+
+    /// <summary>The window that last put something on the clipboard. Zero if it is gone.</summary>
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetClipboardOwner();
 
     [DllImport("user32.dll")]
     public static extern IntPtr GetClipboardData(uint format);
