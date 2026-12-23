@@ -7,13 +7,15 @@ namespace CmdOps;
 /// <summary>One button on the panel: its label, the text it types, and optionally a group and a shortcut.</summary>
 public sealed class CommandEntry
 {
-    public CommandEntry(string name, string text, string group = "", KeyCombo? hotkey = null, bool secret = false)
+    public CommandEntry(string name, string text, string group = "", KeyCombo? hotkey = null, bool secret = false,
+        string description = "")
     {
         Name = name;
         Text = text;
         Group = group;
         Hotkey = hotkey;
         IsSecret = secret;
+        Description = description;
     }
 
     public string Name { get; }
@@ -25,6 +27,8 @@ public sealed class CommandEntry
     public bool IsSecret { get; }
     /// <summary>The [Group] header the command sits under. Empty when it comes before any header.</summary>
     public string Group { get; }
+    /// <summary>What the command is for, from the "#:" line above it. Shown, never typed. Empty when there is none.</summary>
+    public string Description { get; }
     /// <summary>Types the command from any window.</summary>
     public KeyCombo? Hotkey { get; }
 }

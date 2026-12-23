@@ -16,7 +16,7 @@ CmdOps doesn't care about any of that. It just types.
 
 The command gets typed out, but Enter is never pressed. You read it, then run it yourself.
 
-Each button shows its name and, dimmed, the start of what it types. Hover for the whole command.
+Each button shows its name and, dimmed, the start of what it types. Hover for its description, if it has one, and the whole command.
 
 If the window in front is the desktop or the taskbar, nothing is typed and the header says *No target window*. Typing there would select desktop icons, and a space on the taskbar would open the Start menu.
 
@@ -34,7 +34,7 @@ CmdOps checks before every character that your window is still the one in front.
 
 ### Searching
 
-Click the search box at the top and type, or press **Alt+Shift+Space** from any window to jump straight into it. Every word you type has to appear in the button name or in the command, so `docker log` finds `docker logs -f` but not `docker ps`. Commands with all the words in their name come first. Case doesn't matter, and the Turkish `İ`, `ı` and `i` count as the same letter, so `LİST` with CapsLock on still finds `list`.
+Click the search box at the top and type, or press **Alt+Shift+Space** from any window to jump straight into it. Every word you type has to appear in the button name, the description or the command, so `docker log` finds `docker logs -f` but not `docker ps`. Commands with all the words in their name come first. Case doesn't matter, and the Turkish `İ`, `ı` and `i` count as the same letter, so `LİST` with CapsLock on still finds `list`.
 
 ![Searching for "docker log" leaves three commands: Follow logs, Logs since 10m and Compose logs](docs/images/panel-search.png)
 
@@ -112,6 +112,7 @@ To change a command, right-click it on the panel. To see the whole list, click t
 
 Every field has a small ⓘ next to it. Point at it, or click it, to see what the field is for. The same window lets you:
 
+- write a **description** of what the command does. It shows when you point at the button and is never typed
 - put the command in a **group**: type a new name or click one of the existing ones
 - say which **windows** the group goes with (see [Groups](#groups))
 - give the command a **shortcut**: click the box and press the keys
@@ -143,7 +144,7 @@ CmdOps types `docker exec -it  bash` and then presses ← five times, so the cur
 
 Turn on **Secret** in the command window for a password or token. Then:
 
-- The panel, its tooltips and the list show dots instead of the text. Search finds a secret by its name only.
+- The panel, its tooltips and the list show dots instead of the text. Search finds a secret by its name and description only.
 - The command window hides it too. Click the eye to see it.
 - It is typed character by character, even in Paste mode, so it never touches the clipboard. `{cursor}` has no meaning in it.
 - In `commands.txt` it is encrypted by Windows for your user account (DPAPI). Someone who opens or copies the file can't read it. Neither can you on another PC: type it in again there.
@@ -158,12 +159,13 @@ Your commands live in `commands.txt`, next to `CmdOps.exe`. The first time you a
 You never have to open the file, but you can: it is plain text, and **Open in Notepad** in the editor window gets you there. The panel reloads by itself when the file is saved, in any editor.
 
 ```
-# anything after a # at the start of a line is a comment
+# a line starting with # is a comment
 
 Disk usage = df -h
 
 [Docker]
 Containers = docker ps --format '{{.Names}}: {{.Status}}'
+#: The last 100 lines, then live
 Follow logs | Ctrl+Alt+L = docker logs -f --tail 100 
 Shell in container = docker exec -it {cursor} bash
 
@@ -173,6 +175,7 @@ DB password | secret = dpapi:AQAAANCMnd8BFdERjHoAwE...
 ```
 
 - One command per line: the button name, then `=`, then the command. You don't need to escape anything. Quotes, `$`, pipes and braces all go through as they are.
+- `#: text` right above a command is its description. It is readable in the file, so don't put a password there.
 - `[Name]` starts a group. Commands above the first group belong to none.
 - `[Name] @ text; other text` also tells the group which windows it goes with.
 - `Name | Ctrl+Alt+L = ...` gives the command a shortcut.

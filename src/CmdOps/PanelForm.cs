@@ -553,7 +553,8 @@ public sealed class PanelForm : ScaledForm
                 tile.Tag = entry;
                 tile.Selected = searchBox.Focused && i == pager.SelectedOnPage;
                 tooltip.SetToolTip(tile, copied ? Shorten(entry.Text) + "\n\n" + Lang.T.ClipRightClick
-                    : (entry.IsSecret ? Lang.T.SecretTip : entry.Text) + "\n\n" + Lang.T.RightClickToEdit);
+                    : (entry.Description.Length > 0 ? entry.Description + "\n\n" : "")
+                      + (entry.IsSecret ? Lang.T.SecretTip : entry.Text) + "\n\n" + Lang.T.RightClickToEdit);
                 tile.Shown = true;
             }
             else

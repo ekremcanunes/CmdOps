@@ -64,7 +64,7 @@ public sealed class Texts
         Stop = "Durdur",
         Search = "Ara",
         SearchWithKey = "Ara  ({0})",
-        SearchTip = "Arama: yazdığınız her sözcük adda ya da komutta geçmelidir\n↑↓ seç · Enter yaz · PgUp/PgDn sayfa · Esc temizle",
+        SearchTip = "Arama: yazdığınız her sözcük adda, açıklamada ya da komutta geçmelidir\n↑↓ seç · Enter yaz · PgUp/PgDn sayfa · Esc temizle",
         SearchTipHotkey = "{0} bu kutuyu her pencereden açar",
         ModeType = "Yaz",
         ModePaste = "Yapıştır",
@@ -137,6 +137,10 @@ public sealed class Texts
         NameLabel = "Düğmedeki ad",
         NameHint = "Logları izle",
         NameInfo = "Düğmede görünen yazı. Arama önce ada bakar.",
+        DescriptionLabel = "Açıklama (isteğe bağlı)",
+        DescriptionHint = "Son 100 satır, sonra canlı",
+        DescriptionInfo = "Komutun ne işe yaradığı. Düğmenin üzerine gelince görünür, terminale yazılmaz. Arama burada da arar.\n\n"
+            + "Dosyada açık durur; buraya parola yazmayın.",
         CommandLabel = "Komut",
         CommandInfo = "Yazılacak metin; olduğu gibi gönderilir. Tırnak, $, | ve süslü parantez için kaçış gerekmez.\n\n"
             + "Enter'a hiç basılmaz. Komutu okur, kendiniz çalıştırırsınız.\n\n"
@@ -206,7 +210,7 @@ public sealed class Texts
     public string Stop { get; private set; } = "Stop";
     public string Search { get; private set; } = "Search";
     public string SearchWithKey { get; private set; } = "Search  ({0})";
-    public string SearchTip { get; private set; } = "Search: every word must appear in the name or the command\n↑↓ select · Enter type it · PgUp/PgDn page · Esc clear";
+    public string SearchTip { get; private set; } = "Search: every word must appear in the name, the description or the command\n↑↓ select · Enter type it · PgUp/PgDn page · Esc clear";
     public string SearchTipHotkey { get; private set; } = "{0} opens this box from any window";
     public string ModeType { get; private set; } = "Type";
     public string ModePaste { get; private set; } = "Paste";
@@ -279,6 +283,10 @@ public sealed class Texts
     public string NameLabel { get; private set; } = "Name on the button";
     public string NameHint { get; private set; } = "Follow logs";
     public string NameInfo { get; private set; } = "The text on the button. Search looks at the name first.";
+    public string DescriptionLabel { get; private set; } = "Description (optional)";
+    public string DescriptionHint { get; private set; } = "Last 100 lines, then live";
+    public string DescriptionInfo { get; private set; } = "What the command is for. Shown when you point at the button, never typed. Search looks here too.\n\n"
+        + "It is readable in the file, so don't put a password here.";
     public string CommandLabel { get; private set; } = "Command";
     public string CommandInfo { get; private set; } = "What gets typed, exactly as written: quotes, $, pipes and braces need no escaping.\n\n"
         + "Enter is never pressed. You read the command, then run it yourself.\n\n"

@@ -8,7 +8,7 @@ namespace CmdOps;
 public static class CommandSearch
 {
     /// <summary>
-    /// Every word of the query must appear in the button name or in the command (case-insensitive,
+    /// Every word of the query must appear in the button name, the description or the command (case-insensitive,
     /// independent of the Windows language). Commands whose name holds all the words come first;
     /// within each group the file order is kept. An empty query returns the whole list.
     /// </summary>
@@ -22,8 +22,9 @@ public static class CommandSearch
         foreach (var e in all)
         {
             if (words.All(w => Contains(e.Name, w))) nameMatches.Add(e);
-            // A secret is found by its name only: its text must not be guessable by trying searches.
-            else if (!e.IsSecret && words.All(w => Contains(e.Name, w) || Contains(e.Text, w))) otherMatches.Add(e);
+            // A secret's text is never searched: it must not be guessable by trying searches.
+            else if (words.All(w => Contains(e.Name, w) || Contains(e.Description, w) || (!e.IsSecret && Contains(e.Text, w))))
+                otherMatches.Add(e);
         }
         nameMatches.AddRange(otherMatches);
         return nameMatches;

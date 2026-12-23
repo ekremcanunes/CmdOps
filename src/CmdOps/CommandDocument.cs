@@ -12,6 +12,7 @@ namespace CmdOps;
 /// One command per line:   Button name = command
 /// With a shortcut:        Button name | Ctrl+Alt+D = command
 /// A password or token:    Button name | secret = dpapi:...
+/// A description:          #: what it does            on the line right above the command
 /// A group starts with:    [Group name]              or   [Group name] @ text in the window title
 /// Lines starting with # are comments. Everything after the first "=" is the command, sent as written
 /// (leading spaces trimmed, trailing spaces kept so the cursor can stop there).
@@ -21,6 +22,7 @@ public sealed class CommandDocument
     sealed class Line
     {
         public string Raw = "";
+        public string[] Notes = Array.Empty<string>();  // the "#:" lines right above a command; they go where it goes
         public CommandEntry? Entry;
         public string? Header;                          // the group name, on a [Group] line
         public string[] Match = Array.Empty<string>();
@@ -57,9 +59,39 @@ public sealed class CommandDocument
         if (parts[count - 1].Length == 0) count--; // what follows the last line break is not a line
 
         var group = "";
-        for (var i = 0; i < count; i++) document.lines.Add(ParseLine(parts[i], ref group));
+        var notes = new List<string>(); // "#:" lines waiting for the command under them
+        for (var i = 0; i < count; i++)
+        {
+            if (parts[i].TrimStart().StartsWith(NoteMark, StringComparison.Ordinal))
+            {
+                notes.Add(parts[i]);
+                continue;
+            }
+
+            var line = ParseLine(parts[i], ref group);
+            if (line.Entry is { } e && notes.Count > 0)
+            {
+                line.Notes = notes.ToArray();
+                line.Entry = new CommandEntry(e.Name, e.Text, e.Group, e.Hotkey, e.IsSecret, DescriptionOf(notes));
+            }
+            else document.AddComments(notes);
+            notes.Clear();
+            document.lines.Add(line);
+        }
+        document.AddComments(notes);
         return document;
     }
+
+    const string NoteMark = "#:";
+
+    // Not right above a command: an ordinary comment.
+    void AddComments(IEnumerable<string> raw) => lines.AddRange(raw.Select(r => new Line { Raw = r }));
+
+    static string DescriptionOf(IEnumerable<string> notes)
+        => string.Join(" ", notes.Select(n => n.TrimStart().Substring(NoteMark.Length).Trim()).Where(n => n.Length > 0));
+
+    static string[] NotesFor(string description)
+        => description.Length == 0 ? Array.Empty<string>() : new[] { NoteMark + " " + description };
 
     static Line ParseLine(string raw, ref string group)
     {
@@ -141,18 +173,19 @@ public sealed class CommandDocument
     }
 
     /// <summary>Adds a command at the end of its group. A group that doesn't exist yet is started at the end of the file.</summary>
-    public CommandEntry Add(string name, string text, string group, KeyCombo? hotkey, bool secret = false)
+    public CommandEntry Add(string name, string text, string group, KeyCombo? hotkey, bool secret = false, string description = "")
     {
         group = group.Trim();
         var existing = Groups.FirstOrDefault(g => SameGroup(g.Name, group));
-        var entry = new CommandEntry(name, text, existing?.Name ?? group, hotkey, secret);
-        Insert(new Line { Raw = Format(entry), Entry = entry });
+        var entry = new CommandEntry(name, text, existing?.Name ?? group, hotkey, secret, description);
+        Insert(new Line { Raw = Format(entry), Entry = entry, Notes = NotesFor(description) });
         endsWithNewline = true;
         return entry;
     }
 
     /// <summary>Changes a command where it stands. A new group moves it to the end of that group.</summary>
-    public CommandEntry Update(CommandEntry old, string name, string text, string group, KeyCombo? hotkey, bool secret = false)
+    public CommandEntry Update(CommandEntry old, string name, string text, string group, KeyCombo? hotkey, bool secret = false,
+        string description = "")
     {
         var index = IndexOf(old);
         if (index < 0) throw new ArgumentException("The command is not in this file.", nameof(old));
@@ -163,13 +196,14 @@ public sealed class CommandDocument
         if (!SameGroup(old.Group, group))
         {
             RemoveAt(index);
-            return Add(name, text, group, hotkey, secret);
+            return Add(name, text, group, hotkey, secret, description);
         }
 
-        var entry = new CommandEntry(name, text, old.Group, hotkey, secret);
+        var entry = new CommandEntry(name, text, old.Group, hotkey, secret, description);
         var line = lines[index];
         if (old.Name != name || old.Text != text || old.IsSecret != secret || !Nullable.Equals(old.Hotkey, hotkey))
             line.Raw = Format(entry);
+        if (old.Description != description) line.Notes = NotesFor(description);
         line.Entry = entry;
         return entry;
     }
@@ -180,7 +214,8 @@ public sealed class CommandDocument
         foreach (var line in lines)
         {
             if (line.Entry is not { IsSecret: true } entry || entry.Text.Length == 0 || SecretBox.IsProtected(entry.Text)) continue;
-            line.Entry = new CommandEntry(entry.Name, SecretBox.Protect(entry.Text), entry.Group, entry.Hotkey, secret: true);
+            line.Entry = new CommandEntry(entry.Name, SecretBox.Protect(entry.Text), entry.Group, entry.Hotkey, secret: true,
+                entry.Description);
             line.Raw = Format(line.Entry);
             ForgetPrevious = true;
         }
@@ -232,7 +267,7 @@ public sealed class CommandDocument
     }
 
     public override string ToString()
-        => lines.Count == 0 ? "" : string.Join(newline, lines.Select(l => l.Raw)) + (endsWithNewline ? newline : "");
+        => lines.Count == 0 ? "" : string.Join(newline, lines.SelectMany(l => l.Notes.Concat(new[] { l.Raw }))) + (endsWithNewline ? newline : "");
 
     static string Format(CommandEntry entry)
         => entry.Name + (entry.Hotkey is { } hotkey ? " | " + hotkey : "") + (entry.IsSecret ? " | " + SecretMark : "")

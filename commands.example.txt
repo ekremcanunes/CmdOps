@@ -3,7 +3,8 @@
 # A trailing space is kept (see "Follow logs"), so the cursor waits where you type the next word.
 # {cursor} marks the spot the cursor goes back to after typing (see "Shell in container").
 # [Name] starts a group. A shortcut goes after the name:  Button name | Ctrl+Alt+D = command
-# Lines starting with # are ignored. The panel reloads by itself when you save.
+# A line starting with #: right above a command describes it. It shows when you point at the button.
+# Other lines starting with # are ignored. The panel reloads by itself when you save.
 #
 # You don't have to edit this file by hand: click the gear on the panel.
 
@@ -13,5 +14,7 @@ Memory = free -h
 [Docker]
 Containers = docker ps --format '{{.Names}}: {{.Status}}'
 Container IPs = docker inspect -f '{{.Name}} {{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' $(docker ps -q)
-Follow logs = docker logs -f --tail 100
+#: The last 100 lines, then live. Type the container name after it.
+Follow logs = docker logs -f --tail 100 
+#: Opens a shell inside a running container
 Shell in container = docker exec -it {cursor} bash

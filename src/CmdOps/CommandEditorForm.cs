@@ -73,14 +73,14 @@ public sealed class CommandEditorForm : ScaledForm
     readonly KeyCombo? searchHotkey;
     readonly Action onSaved;
 
-    readonly FieldBox filterField, nameField, commandField, secretField, groupField, matchField, hotkeyField;
-    readonly TextBox filterBox, nameBox, commandBox, secretBox, groupBox, matchBox;
+    readonly FieldBox filterField, nameField, descriptionField, commandField, secretField, groupField, matchField, hotkeyField;
+    readonly TextBox filterBox, nameBox, descriptionBox, commandBox, secretBox, groupBox, matchBox;
     readonly HotkeyBox hotkeyBox = new();
     readonly ListBox list = new();
-    readonly Label headingLabel, nameLabel, commandLabel, hintLabel, groupLabel, matchLabel, hotkeyLabel, statusLabel;
+    readonly Label headingLabel, nameLabel, descriptionLabel, commandLabel, hintLabel, groupLabel, matchLabel, hotkeyLabel, statusLabel;
     readonly FlatButton secretButton, eyeButton, cursorButton, clearHotkeyButton, saveButton, deleteButton, deleteAllButton, backButton;
     readonly FlatButton upButton, downButton, notepadButton, languageButton;
-    readonly FlatButton nameInfo, commandInfo, secretInfo, cursorInfo, groupInfo, matchInfo, hotkeyInfo;
+    readonly FlatButton nameInfo, descriptionInfo, commandInfo, secretInfo, cursorInfo, groupInfo, matchInfo, hotkeyInfo;
     readonly List<FlatButton> groupChips = new();
     readonly Dictionary<TextBox, Func<string>> cues = new(); // the grey hint in an empty box
     readonly Dictionary<FlatButton, Func<Texts, string>> infos = new();
@@ -91,7 +91,7 @@ public sealed class CommandEditorForm : ScaledForm
     CommandDocument document = CommandDocument.Parse("");
     DateTime stamp;             // commands.txt as it was when last read or written here
     CommandEntry? editing;      // null: a new command
-    string loadedName = "", loadedText = "", loadedGroup = "", loadedMatch = "";
+    string loadedName = "", loadedDescription = "", loadedText = "", loadedGroup = "", loadedMatch = "";
     KeyCombo? loadedHotkey;
     bool isSecret, loadedIsSecret;
     bool secretUnreadable;      // stored on another PC or account: kept as it is unless a new one is typed
@@ -152,6 +152,10 @@ public sealed class CommandEditorForm : ScaledForm
         nameInfo = AddInfo(t => t.NameInfo);
         nameField = AddField(out nameBox, cue: () => Lang.T.NameHint);
 
+        descriptionLabel = AddLabel();
+        descriptionInfo = AddInfo(t => t.DescriptionInfo);
+        descriptionField = AddField(out descriptionBox, cue: () => Lang.T.DescriptionHint);
+
         commandLabel = AddLabel();
         commandInfo = AddInfo(t => t.CommandInfo);
         secretButton = AddButton(ButtonKind.Chip, "", ToggleSecret, focusable: true);
@@ -190,11 +194,11 @@ public sealed class CommandEditorForm : ScaledForm
         saveButton = AddButton(ButtonKind.Accent, "", () => Save(), focusable: true);
         tooltip.SetToolTip(saveButton, "Ctrl+S");
 
-        foreach (var box in new[] { nameBox, commandBox, secretBox, groupBox, matchBox }) box.TextChanged += (_, _) => OnEdited();
+        foreach (var box in new[] { nameBox, descriptionBox, commandBox, secretBox, groupBox, matchBox }) box.TextChanged += (_, _) => OnEdited();
         statusTimer.Tick += (_, _) => { statusTimer.Stop(); statusLabel.Text = ""; };
 
         // Tab order: the fields in reading order, then Save.
-        var order = new Control[] { nameField, commandField, secretField, secretButton, groupField, matchField, hotkeyField, saveButton, deleteButton, deleteAllButton, filterField, list };
+        var order = new Control[] { nameField, descriptionField, commandField, secretField, secretButton, groupField, matchField, hotkeyField, saveButton, deleteButton, deleteAllButton, filterField, list };
         for (var i = 0; i < order.Length; i++) order[i].TabIndex = i;
 
         ReadDocument();
@@ -291,6 +295,7 @@ public sealed class CommandEditorForm : ScaledForm
         var t = Lang.T;
         Text = t.EditorTitle;
         nameLabel.Text = t.NameLabel;
+        descriptionLabel.Text = t.DescriptionLabel;
         commandLabel.Text = t.CommandLabel;
         groupLabel.Text = t.GroupLabel;
         matchLabel.Text = t.MatchLabel;
@@ -359,9 +364,13 @@ public sealed class CommandEditorForm : ScaledForm
         headingLabel.Bounds = new Rectangle(rightX, y, rightWidth, ui.Px(20));
         y += headingLabel.Height + ui.Px(10);
 
+        // Side by side: another row would push Save off a small screen at a high scale.
+        var descriptionX = rightX + ui.Px(190) + gap;
         PlaceLabel(nameLabel, nameInfo, rightX, y, label);
+        PlaceLabel(descriptionLabel, descriptionInfo, descriptionX, y, label);
         y += label + ui.Px(2);
-        nameField.Bounds = new Rectangle(rightX, y, rightWidth, field);
+        nameField.Bounds = new Rectangle(rightX, y, ui.Px(190), field);
+        descriptionField.Bounds = Rectangle.FromLTRB(descriptionX, y, rightX + rightWidth, y + field);
         y += field + section;
 
         // Command, with its two helpers at the right end of the same row.
@@ -614,16 +623,16 @@ public sealed class CommandEditorForm : ScaledForm
     void BeginNew(string? name, string? group)
     {
         editing = null;
-        LoadValues(name ?? "", "", group ?? "", null, secret: false);
+        LoadValues(name ?? "", "", "", group ?? "", null, secret: false);
     }
 
     void LoadFields(CommandEntry entry)
     {
         editing = entry;
-        LoadValues(entry.Name, entry.Text, entry.Group, entry.Hotkey, entry.IsSecret);
+        LoadValues(entry.Name, entry.Description, entry.Text, entry.Group, entry.Hotkey, entry.IsSecret);
     }
 
-    void LoadValues(string name, string text, string group, KeyCombo? hotkey, bool secret)
+    void LoadValues(string name, string description, string text, string group, KeyCombo? hotkey, bool secret)
     {
         loading = true;
         isSecret = loadedIsSecret = secret;
@@ -633,6 +642,7 @@ public sealed class CommandEditorForm : ScaledForm
         commandBox.Text = secret ? "" : text;
         secretBox.Text = secret ? text : "";
         nameBox.Text = loadedName = name;
+        descriptionBox.Text = loadedDescription = description;
         groupBox.Text = loadedGroup = group;
         matchBox.Text = loadedMatch = MatchOf(group);
         hotkeyBox.Combo = loadedHotkey = hotkey;
@@ -654,6 +664,8 @@ public sealed class CommandEditorForm : ScaledForm
 
     /// <summary>The command as typed. A secret is taken literally, spaces included.</summary>
     string TypedCommand => isSecret ? secretBox.Text : CommandEditing.CleanText(commandBox.Text);
+
+    string TypedDescription => CommandEditing.CleanText(descriptionBox.Text).TrimEnd();
 
     void ToggleSecret()
     {
@@ -686,6 +698,7 @@ public sealed class CommandEditorForm : ScaledForm
 
     bool IsDirty
         => nameBox.Text.Trim() != loadedName
+        || TypedDescription != loadedDescription
         || isSecret != loadedIsSecret
         || TypedCommand != loadedText
         || groupBox.Text.Trim() != loadedGroup
@@ -790,8 +803,8 @@ public sealed class CommandEditorForm : ScaledForm
         if (error != null) return error;
 
         var entry = editing == null
-            ? document.Add(name, text, group, hotkey, isSecret)
-            : document.Update(editing, name, text, group, hotkey, isSecret);
+            ? document.Add(name, text, group, hotkey, isSecret, TypedDescription)
+            : document.Update(editing, name, text, group, hotkey, isSecret, TypedDescription);
         if (entry.Group.Length > 0) document.SetGroupMatch(entry.Group, matchBox.Text);
         if (!Write()) return Messages.CannotSave;
 
@@ -975,7 +988,7 @@ public sealed class CommandEditorForm : ScaledForm
             case Keys.Control | Keys.N:
                 if (!IsDirty || Save()) { RebuildList(null); BeginNew(null, null); nameBox.Focus(); }
                 return true;
-            case Keys.Enter when nameBox.Focused:
+            case Keys.Enter when nameBox.Focused || descriptionBox.Focused:
                 ActiveBox.Focus();
                 return true;
             case Keys.Enter when ActiveBox.Focused || groupBox.Focused || matchBox.Focused || hotkeyBox.Focused:
@@ -990,10 +1003,12 @@ public sealed class CommandEditorForm : ScaledForm
 
     // ----- For tests -----
 
-    internal void SetFields(string name, string text, string group = "", string match = "", KeyCombo? hotkey = null, bool secret = false)
+    internal void SetFields(string name, string text, string group = "", string match = "", KeyCombo? hotkey = null, bool secret = false,
+        string description = "")
     {
         if (secret != isSecret) ToggleSecret();
         nameBox.Text = name;
+        descriptionBox.Text = description;
         ActiveBox.Text = text;
         groupBox.Text = group;
         matchBox.Text = match;
@@ -1024,6 +1039,7 @@ public sealed class CommandEditorForm : ScaledForm
 
     internal string StatusText => statusLabel.Text;
     internal string NameText => nameBox.Text;
+    internal string DescriptionText => descriptionBox.Text;
     internal string CommandText => commandBox.Text;
     internal string MatchText => matchBox.Text;
     internal string[] ListedNames => list.Items.Cast<Row>().Where(r => r.Entry != null).Select(r => r.Entry!.Name).ToArray();
