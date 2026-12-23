@@ -55,7 +55,7 @@ The **Type clipboard** button types out whatever is on your local clipboard. Tha
 
 ### Clipboard history
 
-The **Clipboard** tab lists the last 20 texts you copied, newest first. Click one and it is typed into your window, so it also gets into a VDI that has clipboard sharing turned off. Line breaks become spaces and Enter is never pressed.
+The **Clipboard** tab lists the last 20 texts you copied, newest first. A text with several lines shows ⏎ where each one ends, and how many there are. Click one and it is typed into your window, so it also gets into a VDI that has clipboard sharing turned off. Line breaks become spaces and Enter is never pressed.
 
 ![The Clipboard tab with four copied texts](docs/images/clipboard.png)
 

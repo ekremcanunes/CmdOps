@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace CmdOps;
 
@@ -38,10 +39,17 @@ public sealed class ClipboardHistory
 
     public static bool Owns(CommandEntry entry) => entry.Group == Group;
 
-    /// <summary>One line for the button: runs of spaces, tabs and line breaks become one space.</summary>
+    static IEnumerable<string> Lines(string text)
+        => text.Split('\r', '\n').Where(l => l.Trim().Length > 0);
+
+    /// <summary>How many lines of the text have something on them.</summary>
+    public static int LineCount(string text) => Lines(text).Count();
+
+    /// <summary>One line for the button: ⏎ shows where a line ended, runs of spaces and tabs become one space.</summary>
     static string Preview(string text)
     {
-        var line = string.Join(" ", text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        var line = string.Join(" ⏎ ", Lines(text).Select(l =>
+            string.Join(" ", l.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))));
         return line.Length <= PreviewLength ? line : line.Substring(0, PreviewLength) + "…";
     }
 }

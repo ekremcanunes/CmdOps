@@ -58,7 +58,7 @@ public sealed class PanelForm : ScaledForm
     bool historyOn, listening;
     int clipboardTries;
     int chipOffset;            // first chip shown, when they don't all fit
-    Rectangle chipRow;
+    Rectangle chipRow, tileArea; // tileArea: the first row of buttons, both columns
     IntPtr target;             // the window that had focus when the search box was clicked
     string? pendingText;       // waiting for focus to go back to the target
     bool pendingMarkers, pendingSecret;
@@ -257,8 +257,8 @@ public sealed class PanelForm : ScaledForm
         else chipRow = Rectangle.Empty;
         PlaceChips();
 
-        for (var i = 0; i < tiles.Length; i++)
-            tiles[i].Bounds = new Rectangle(pad + i / Rows * (column + rowGap), y + i % Rows * (row + gap), column, row);
+        tileArea = new Rectangle(pad, y, inner, row);
+        PlaceTiles();
         var bodyHeight = Rows * row + (Rows - 1) * gap;
         noMatches.Bounds = new Rectangle(pad, y, inner, bodyHeight);
         y += bodyHeight + rowGap;
@@ -272,6 +272,19 @@ public sealed class PanelForm : ScaledForm
         ClientSize = new Size(inner + 2 * pad, y);
         ResumeLayout(false);
         Invalidate();
+    }
+
+    // Commands sit in two columns. A copied text has no name to go by, so it gets the whole width.
+    void PlaceTiles()
+    {
+        var rowGap = Ui.Px(6);
+        var column = OnClipboardTab ? tileArea.Width : (tileArea.Width - rowGap) / 2;
+        for (var i = 0; i < tiles.Length; i++)
+        {
+            var bounds = new Rectangle(tileArea.Left + i / Rows * (column + rowGap),
+                tileArea.Top + i % Rows * (tileArea.Height + Ui.Px(4)), column, tileArea.Height);
+            if (tiles[i].Bounds != bounds) tiles[i].Bounds = bounds;
+        }
     }
 
     // The chips that fit, starting at chipOffset and always including the selected one.
@@ -486,6 +499,8 @@ public sealed class PanelForm : ScaledForm
 
     void RefreshResults()
     {
+        pager.PerPage = OnClipboardTab ? Rows : ResultPager.PageSize;
+        PlaceTiles();
         if (OnClipboardTab)
         {
             pager.SetResults(CommandSearch.Filter(history.Items, searchBox.Text));
@@ -520,7 +535,8 @@ public sealed class PanelForm : ScaledForm
                 tile.Text = entry.Name;
                 var copied = ClipboardHistory.Owns(entry);
                 tile.Detail = copied ? "" : entry.IsSecret ? SecretBox.Mask : entry.Text; // a copied text is its own name
-                tile.Badge = entry.Hotkey?.ToString() ?? "";
+                var lines = copied ? ClipboardHistory.LineCount(entry.Text) : 1;
+                tile.Badge = lines > 1 ? string.Format(Lang.T.ClipLines, lines) : entry.Hotkey?.ToString() ?? "";
                 tile.Tag = entry;
                 tile.Selected = searchBox.Focused && i == pager.SelectedOnPage;
                 tooltip.SetToolTip(tile, copied ? Shorten(entry.Text) + "\n\n" + Lang.T.ClipRightClick
