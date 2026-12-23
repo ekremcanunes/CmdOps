@@ -59,7 +59,7 @@ The **Clipboard** tab lists the last 20 texts you copied, newest first. A text w
 
 ![The Clipboard tab with four copied texts](docs/images/clipboard.png)
 
-It is off until you click the tab and turn it on. Right-click a text to add it as a command or delete it. Right-click the tab to clear the list or turn the history off.
+It is off until you click the tab and turn it on. The text that is on the clipboard at that moment is the first one in the list. Right-click a text to add it as a command or delete it. Right-click the tab to clear the list or turn the history off.
 
 - The texts are kept in memory only. They are never written to disk, and they are gone when you close CmdOps or turn the history off. Only the on/off choice is remembered.
 - Texts that a password manager marks as private are left out, and so is anything you copy inside CmdOps itself.

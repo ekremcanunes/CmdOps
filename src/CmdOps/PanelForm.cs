@@ -588,6 +588,8 @@ public sealed class PanelForm : ScaledForm
     internal void SetSearchText(string text) => searchBox.Text = text;
     internal string EmptyText => noMatches.Shown ? noMatches.Text : "";
     internal bool ClipboardHistoryOn => historyOn;
+    internal void ForgetCopied() { history.Clear(); RefreshIfShown(); }
+    internal void StopTyping() => sender.Stop();
     internal void AddCopied(string text) { if (history.Add(text)) RefreshIfShown(); }
 
     /// <summary>Every control that is on show, with its place in the window.</summary>
@@ -691,8 +693,9 @@ public sealed class PanelForm : ScaledForm
         return processId != ownProcessId; // the command editor is not a place to type commands into
     }
 
-    void TypeClipboard()
+    internal void TypeClipboard()
     {
+        NoteClipboard(); // what is typed from the clipboard belongs in its history, however it got there
         if (!ClipboardHelper.TryGetText(out var text)) ShowStatus(Messages.ClipboardBusy);
         else if (text != null) SendText(text, markers: false); // typed as it is: {cursor} means nothing here
     }
@@ -711,6 +714,7 @@ public sealed class PanelForm : ScaledForm
             history.Clear();
         }
         ListenToClipboard();
+        NoteClipboard();
         RefreshIfShown();
         SaveState();
     }
@@ -727,11 +731,16 @@ public sealed class PanelForm : ScaledForm
         }
     }
 
-    void OnClipboardChanged()
+    /// <summary>
+    /// Takes in what is on the clipboard now: after each change, and also when the history is turned on or
+    /// the clipboard is typed, so a text copied before that isn't missing.
+    /// </summary>
+    void NoteClipboard()
     {
+        if (!listening) return; // off, or no window yet
         // Our own changes are not news: paste mode borrowing the clipboard, or a copy made in the editor.
         NativeMethods.GetWindowThreadProcessId(NativeMethods.GetClipboardOwner(), out var owner);
-        if (!historyOn || owner == ownProcessId) return;
+        if (owner == ownProcessId) return;
         clipboardTries = 0;
         clipboardTimer.Stop();
         clipboardTimer.Start(); // a moment later: some programs put their formats on it one by one
@@ -743,7 +752,7 @@ public sealed class PanelForm : ScaledForm
         if (!historyOn) return;
         if (!SystemClipboard.TryReadForHistory(Handle, out var text))
         {
-            if (++clipboardTries < 10) clipboardTimer.Start(); // another app has it open
+            if (++clipboardTries < 50) clipboardTimer.Start(); // another app has it open: keep trying for 3 s
             return;
         }
         if (history.Add(text)) RefreshIfShown();
@@ -900,6 +909,7 @@ public sealed class PanelForm : ScaledForm
         pickedLanguage = state.Language;
         historyOn = state.ClipboardHistory;
         ListenToClipboard();
+        NoteClipboard();
         if (state.Group.Length > 0) SelectGroup(state.Group);
         if (state.Location is { } saved && PanelState.IsOnScreen(saved, Size, Screen.AllScreens.Select(s => s.WorkingArea)))
             Location = saved;
@@ -1076,7 +1086,7 @@ public sealed class PanelForm : ScaledForm
         }
         if (m.Msg == NativeMethods.WM_CLIPBOARDUPDATE)
         {
-            OnClipboardChanged();
+            NoteClipboard();
             return;
         }
         base.WndProc(ref m);

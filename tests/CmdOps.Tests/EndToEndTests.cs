@@ -389,22 +389,36 @@ public class EndToEndTests
             using var dir = new TempDir();
             dir.Write(Settings.FileName, "Hotkey = None\r\n");
             using var form = new PanelForm(dir.Path, Settings.Load(dir.Path), 1f);
+            using var window = new TargetWindow(); // in front, so the button has nowhere else to type
             form.Show();
             form.SelectGroup(ClipboardHistory.Group);
 
             CopyElsewhere("before it was on");
-            form.SetClipboardHistory(true);
+            Assert.Empty(form.VisibleCommandNames);
+            form.SetClipboardHistory(true); // takes in what is on the clipboard at that moment
+            TargetWindow.Pump(300);
+            Assert.Equal(new[] { "before it was on" }, form.VisibleCommandNames);
             CopyElsewhere("uptime");
             CopyElsewhere("password one", "ExcludeClipboardContentFromMonitorProcessing");
             CopyElsewhere("password two", "CanIncludeInClipboardHistory");
             Clipboard.SetText("our own copy");
             TargetWindow.Pump(300);
             CopyElsewhere("df -h");
-            Assert.Equal(new[] { "df -h", "uptime" }, form.VisibleCommandNames);
+            Assert.Equal(new[] { "df -h", "uptime", "before it was on" }, form.VisibleCommandNames);
+
+            // Deleted from the list, then typed with the button: it is back.
+            form.ForgetCopied();
+            Assert.Empty(form.VisibleCommandNames);
+            form.TypeClipboard();
+            form.StopTyping();
+            TargetWindow.Pump(300);
+            Assert.Equal(new[] { "df -h" }, form.VisibleCommandNames);
 
             form.SetClipboardHistory(false);
-            CopyElsewhere("after it was off");
+            CopyElsewhere("copied while off");
+            CopyElsewhere("password three", "ExcludeClipboardContentFromMonitorProcessing");
             form.SetClipboardHistory(true);
+            TargetWindow.Pump(300);
             Assert.Empty(form.VisibleCommandNames);
 
             form.AddCopied("never on disk");
