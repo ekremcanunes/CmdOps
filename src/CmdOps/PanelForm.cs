@@ -22,7 +22,7 @@ public sealed class PanelForm : ScaledForm
 
     readonly string baseDir;
     Settings settings; // re-read on reload
-    readonly ToolTip tooltip = new() { ShowAlways = true };
+    readonly DarkToolTip tooltip;
     readonly GripLabel handle;
     readonly FieldBox searchField;
     readonly TextBox searchBox;
@@ -46,6 +46,7 @@ public sealed class PanelForm : ScaledForm
     FileSystemWatcher? watcher;
     NotifyIcon? trayIcon;          // created when the panel first shows, so tests don't flash a tray icon
     ContextMenuStrip? trayMenu;
+    readonly ToolStripMenuItem trayShowHide = new(), trayAdd = new(), trayReload = new(), trayLanguage = new(), trayExit = new();
     CommandEditorForm? editor;
 
     IReadOnlyList<CommandEntry> commands = Array.Empty<CommandEntry>();
@@ -55,7 +56,8 @@ public sealed class PanelForm : ScaledForm
     Rectangle chipRow;
     IntPtr target;             // the window that had focus when the search box was clicked
     string? pendingText;       // waiting for focus to go back to the target
-    bool pendingMarkers;
+    bool pendingMarkers, pendingSecret;
+    Language? pickedLanguage;  // null: follow Windows
     string? status;
     double progress;
     bool rounded;              // Windows rounds the corners and draws the border
@@ -72,6 +74,7 @@ public sealed class PanelForm : ScaledForm
         this.baseDir = baseDir;
         this.settings = settings;
         sender = new TextSender(ShowStatus);
+        tooltip = new DarkToolTip(() => Ui);
         hotkeys = new HotkeyManager(() => IsHandleCreated ? Handle : IntPtr.Zero);
         using (var self = Process.GetCurrentProcess()) ownProcessId = self.Id;
 
@@ -82,7 +85,6 @@ public sealed class PanelForm : ScaledForm
 
         // ----- Header: drag handle, search box, small buttons -----
         handle = new GripLabel(Ui, Title);
-        tooltip.SetToolTip(handle, "Drag to move");
         handle.Clicked += (_, _) => { if (sender.IsTyping) sender.Stop(); };
         handle.DragEnded += (_, _) => SaveState();
         Controls.Add(handle);
@@ -97,41 +99,39 @@ public sealed class PanelForm : ScaledForm
         searchBox.HandleCreated += (_, _) => UpdateSearchHint();
         Controls.Add(searchField);
 
-        modeButton = AddButton(ButtonKind.Plain, "", "", CycleMode);
-        addButton = AddButton(ButtonKind.Icon, Glyphs.Add, "Add a command", () => OpenEditor(null));
-        editButton = AddButton(ButtonKind.Icon, Glyphs.Edit, "Edit commands (or right-click a command)",
-            () => OpenEditor(searchBox.Focused ? pager.SelectedEntry : null, startNew: false));
-        hideButton = AddButton(ButtonKind.Icon, Glyphs.Minimize, "Hide to the tray (click the CmdOps tray icon to bring it back)", Hide);
-        closeButton = AddButton(ButtonKind.Close, Glyphs.Close, "Close", Close);
+        modeButton = AddButton(ButtonKind.Plain, "", CycleMode);
+        addButton = AddButton(ButtonKind.Icon, Glyphs.Add, () => OpenEditor(null));
+        editButton = AddButton(ButtonKind.Icon, Glyphs.Edit, () => OpenEditor(pager.SelectedEntry)); // + is for a new one
+        hideButton = AddButton(ButtonKind.Icon, Glyphs.Minimize, Hide);
+        closeButton = AddButton(ButtonKind.Close, Glyphs.Close, Close);
 
         banner = new StatusBanner(Ui);
         banner.Click += (_, _) => HideStatus(); // click to get the header buttons back early
         Controls.Add(banner);
 
         // ----- Groups: one chip per [Group] in commands.txt, hidden when there are none -----
-        chipPrev = AddButton(ButtonKind.Icon, Glyphs.ChevronLeft, "Previous group", () => StepGroup(-1));
-        chipNext = AddButton(ButtonKind.Icon, Glyphs.ChevronRight, "Next group", () => StepGroup(1));
+        chipPrev = AddButton(ButtonKind.Icon, Glyphs.ChevronLeft, () => StepGroup(-1));
+        chipNext = AddButton(ButtonKind.Icon, Glyphs.ChevronRight, () => StepGroup(1));
 
         // ----- Body: 10 command buttons, reused on every page (2 columns × 5 rows, left column first) -----
         for (var i = 0; i < tiles.Length; i++)
         {
             var tile = new FlatButton(Ui, ButtonKind.Tile);
-            tile.Pressed += (_, _) => { if (tile.Tag is CommandEntry e) SendText(e.Text); };
+            tile.Pressed += (_, _) => { if (tile.Tag is CommandEntry e) SendEntry(e); };
             tile.RightPressed += (_, _) => { if (tile.Tag is CommandEntry e) OpenEditor(e); };
             tile.MouseWheel += OnWheel;
             tiles[i] = tile;
             Controls.Add(tile);
         }
 
-        noMatches = AddButton(ButtonKind.Plain, Glyphs.Add, "", () => OpenEditor(null, newName: searchBox.Text.Trim()));
+        noMatches = AddButton(ButtonKind.Plain, Glyphs.Add, () => OpenEditor(null, newName: searchBox.Text.Trim()));
         noMatches.MouseWheel += OnWheel;
         noMatches.Shown = false;
 
         // ----- Footer: Type clipboard + pager -----
-        clipButton = AddButton(ButtonKind.Tinted, Glyphs.Paste, "Types the text on your local clipboard into the active window", TypeClipboard);
-        clipButton.Text = "Type clipboard";
-        prevButton = AddButton(ButtonKind.Icon, Glyphs.ChevronLeft, "Previous page", () => { pager.ChangePage(-1); RenderPage(); });
-        nextButton = AddButton(ButtonKind.Icon, Glyphs.ChevronRight, "Next page", () => { pager.ChangePage(1); RenderPage(); });
+        clipButton = AddButton(ButtonKind.Tinted, Glyphs.Paste, TypeClipboard);
+        prevButton = AddButton(ButtonKind.Icon, Glyphs.ChevronLeft, () => { pager.ChangePage(-1); RenderPage(); });
+        nextButton = AddButton(ButtonKind.Icon, Glyphs.ChevronRight, () => { pager.ChangePage(1); RenderPage(); });
 
         pageLabel.ForeColor = Theme.TextDim;
         pageLabel.BackColor = Theme.Window;
@@ -148,13 +148,53 @@ public sealed class PanelForm : ScaledForm
 
         ApplySettings();
         LoadCommands();
+        ApplyTexts();
         ApplyUi();
     }
 
-    FlatButton AddButton(ButtonKind kind, string glyph, string tip, Action onPress)
+    // ----- Language -----
+
+    /// <summary>Every text on the panel that isn't set each time something is drawn.</summary>
+    void ApplyTexts()
+    {
+        var t = Lang.T;
+        tooltip.SetToolTip(handle, handle.Typing ? t.TypingClickToStop : t.DragToMove);
+        tooltip.SetToolTip(addButton, t.AddTip);
+        tooltip.SetToolTip(editButton, t.EditTip);
+        tooltip.SetToolTip(hideButton, t.HideTip);
+        tooltip.SetToolTip(closeButton, t.CloseTip);
+        tooltip.SetToolTip(chipPrev, t.PreviousGroup);
+        tooltip.SetToolTip(chipNext, t.NextGroup);
+        tooltip.SetToolTip(prevButton, t.PreviousPage);
+        tooltip.SetToolTip(nextButton, t.NextPage);
+        tooltip.SetToolTip(clipButton, t.TypeClipboardTip);
+        clipButton.Text = t.TypeClipboard;
+        if (chips.Count > 0) chips[0].Text = t.AllGroups;
+        UpdateModeButton();
+        UpdateSearchHint();
+
+        trayAdd.Text = t.TrayAdd;
+        trayReload.Text = t.TrayReload;
+        trayLanguage.Text = t.TrayLanguage;
+        trayExit.Text = t.TrayExit;
+        foreach (ToolStripMenuItem item in trayLanguage.DropDownItems) item.Checked = item.Tag is Language l && l == Lang.Current;
+    }
+
+    /// <summary>Switches the app to another language, and remembers it for next time.</summary>
+    internal void SetLanguage(Language language)
+    {
+        Lang.Set(language);
+        pickedLanguage = language;
+        ApplyTexts();
+        PlaceChips();
+        RenderPage();
+        if (editor != null && !editor.IsDisposed) editor.ApplyTexts();
+        SaveState();
+    }
+
+    FlatButton AddButton(ButtonKind kind, string glyph, Action onPress)
     {
         var button = new FlatButton(Ui, kind) { Glyph = glyph };
-        if (tip.Length > 0) tooltip.SetToolTip(button, tip);
         button.Pressed += (_, _) => onPress();
         Controls.Add(button);
         return button;
@@ -336,22 +376,24 @@ public sealed class PanelForm : ScaledForm
 
     void UpdateModeButton()
     {
-        modeButton.Text = sender.Mode.ToString();
-        tooltip.SetToolTip(modeButton,
-            "Send mode (click to switch)\n"
-            + "Type: types character by character, no clipboard needed\n"
-            + "Paste: puts it on the clipboard and presses " + settings.PasteKey + "\n"
-            + "Keys: presses real keys (" + settings.Layout + " keyboard), for consoles that ignore typed characters");
+        var t = Lang.T;
+        modeButton.Text = sender.Mode switch
+        {
+            SendMode.Paste => t.ModePaste,
+            SendMode.Keys => t.ModeKeys,
+            _ => t.ModeType,
+        };
+        tooltip.SetToolTip(modeButton, string.Format(t.ModeTip, settings.PasteKey, settings.Layout));
     }
 
     void UpdateSearchHint()
     {
+        var t = Lang.T;
         tooltip.SetToolTip(searchBox,
-            "Search: every word must appear in the name or the command\n↑↓ select · Enter type it · PgUp/PgDn page · Esc clear"
-            + (settings.Hotkey is { } hotkey ? "\n" + hotkey + " opens this box from any window" : ""));
+            t.SearchTip + (settings.Hotkey is { } hotkey ? "\n" + string.Format(t.SearchTipHotkey, hotkey) : ""));
         if (searchBox.IsHandleCreated)
             NativeMethods.SendMessage(searchBox.Handle, NativeMethods.EM_SETCUEBANNER, (IntPtr)1,
-                settings.Hotkey is { } key ? "Search  (" + key + ")" : "Search");
+                settings.Hotkey is { } key ? string.Format(t.SearchWithKey, key) : t.Search);
     }
 
     /// <summary>Re-reads commands.txt and settings.ini in place. The panel stays where it is, the search is kept.</summary>
@@ -390,7 +432,7 @@ public sealed class PanelForm : ScaledForm
         chips.Clear();
         if (groups.Count > 0)
         {
-            AddChip("All", "");
+            AddChip(Lang.T.AllGroups, "");
             foreach (var group in groups) AddChip(group.Name, group.Name);
         }
         RefreshResults();
@@ -449,11 +491,11 @@ public sealed class PanelForm : ScaledForm
             {
                 var entry = page[i];
                 tile.Text = entry.Name;
-                tile.Detail = entry.Text;
+                tile.Detail = entry.IsSecret ? SecretBox.Mask : entry.Text;
                 tile.Badge = entry.Hotkey?.ToString() ?? "";
                 tile.Tag = entry;
                 tile.Selected = searchBox.Focused && i == pager.SelectedOnPage;
-                tooltip.SetToolTip(tile, entry.Text + "\n\nRight-click to edit");
+                tooltip.SetToolTip(tile, (entry.IsSecret ? Lang.T.SecretTip : entry.Text) + "\n\n" + Lang.T.RightClickToEdit);
                 tile.Shown = true;
             }
             else
@@ -465,7 +507,7 @@ public sealed class PanelForm : ScaledForm
         }
 
         noMatches.Shown = page.Count == 0;
-        noMatches.Text = searchBox.Text.Trim().Length > 0 ? "No matches · add a command" : "No commands yet · add one";
+        noMatches.Text = searchBox.Text.Trim().Length > 0 ? Lang.T.NoMatches : Lang.T.NoCommands;
         pageLabel.Text = pager.PageLabel;
         prevButton.Enabled = pager.Page > 0;
         nextButton.Enabled = pager.Page < pager.PageCount - 1;
@@ -487,6 +529,9 @@ public sealed class PanelForm : ScaledForm
     internal Size PanelPreferredSize => ClientSize;
     internal string PageLabelText => pageLabel.Text;
     internal string[] VisibleCommandNames => tiles.Where(t => t.Shown).Select(t => t.Text).ToArray();
+    internal string[] VisibleDetails => tiles.Where(t => t.Shown).Select(t => t.Detail).ToArray();
+    internal string[] VisibleTips => tiles.Where(t => t.Shown).Select(t => tooltip.GetToolTip(t)).ToArray();
+    internal string ModeText => modeButton.Text;
     internal string[] GroupChips => chips.Select(c => c.Text).ToArray();
     internal string SelectedGroup => selectedGroup;
     internal void SetSearchText(string text) => searchBox.Text = text;
@@ -525,18 +570,25 @@ public sealed class PanelForm : ScaledForm
             case SearchKeyAction.Down: pager.MoveSelection(1); RenderPage(); break;
             case SearchKeyAction.PageUp: pager.ChangePage(-1); RenderPage(); break;
             case SearchKeyAction.PageDown: pager.ChangePage(1); RenderPage(); break;
-            case SearchKeyAction.Send: if (pager.SelectedEntry is { } entry) SendText(entry.Text); break;
+            case SearchKeyAction.Send: if (pager.SelectedEntry is { } entry) SendEntry(entry); break;
             case SearchKeyAction.Clear: searchBox.Text = ""; ReturnFocus(); break;
         }
     }
 
     // ----- Sending -----
 
+    void SendEntry(CommandEntry entry)
+    {
+        if (!entry.IsSecret) SendText(entry.Text);
+        else if (SecretBox.TryUnprotect(entry.Text, out var plain)) SendText(plain, markers: false, secret: true);
+        else ShowStatus(Messages.CannotUnlock); // the file came from another PC or Windows account
+    }
+
     /// <summary>
     /// Types the text into the target window. If the search box was used (the panel is active),
     /// focus goes back to the target first, and nothing is typed unless it really got it.
     /// </summary>
-    void SendText(string text, bool markers = true)
+    void SendText(string text, bool markers = true, bool secret = false)
     {
         if (pendingText != null || sender.IsBusy) return; // still sending the previous one
 
@@ -544,7 +596,7 @@ public sealed class PanelForm : ScaledForm
         switch (FocusRules.Route(foreground == Handle, IsUsable(target), IsUsable(foreground)))
         {
             case SendRoute.Direct:
-                sender.Send(text, foreground, markers);
+                sender.Send(text, foreground, markers, secret);
                 break;
             case SendRoute.NoTarget:
                 ShowStatus(Messages.NoTarget);
@@ -552,6 +604,7 @@ public sealed class PanelForm : ScaledForm
             case SendRoute.ReturnFocusFirst:
                 pendingText = text;
                 pendingMarkers = markers;
+                pendingSecret = secret;
                 NativeMethods.SetForegroundWindow(target);
                 focusTimer.Start();
                 break;
@@ -564,7 +617,7 @@ public sealed class PanelForm : ScaledForm
         var text = pendingText;
         pendingText = null;
         if (text == null) return;
-        if (FocusRules.FocusReturned(NativeMethods.GetForegroundWindow(), target)) sender.Send(text, target, pendingMarkers);
+        if (FocusRules.FocusReturned(NativeMethods.GetForegroundWindow(), target)) sender.Send(text, target, pendingMarkers, pendingSecret);
         else ShowStatus(Messages.FocusNotReturned);
     }
 
@@ -602,7 +655,7 @@ public sealed class PanelForm : ScaledForm
 
     void OnHotkey(CommandEntry? entry)
     {
-        if (entry != null) SendText(entry.Text);
+        if (entry != null) SendEntry(entry);
         else OpenSearch();
     }
 
@@ -627,12 +680,12 @@ public sealed class PanelForm : ScaledForm
 
     // ----- The command editor -----
 
-    /// <param name="entry">The command to open. Null: a new one, or the whole list.</param>
-    void OpenEditor(CommandEntry? entry, string? newName = null, bool startNew = true)
+    /// <param name="entry">The command to open. Null: a new one.</param>
+    void OpenEditor(CommandEntry? entry, string? newName = null)
     {
         if (editor == null || editor.IsDisposed)
         {
-            editor = new CommandEditorForm(baseDir, settings.Hotkey, Reload);
+            editor = new CommandEditorForm(baseDir, settings.Hotkey, Reload) { LanguagePicked = SetLanguage };
             editor.Activated += (_, _) => hotkeys.Suspend();   // so a shortcut can be pressed into its box
             editor.Deactivate += (_, _) => hotkeys.Resume();
             editor.FormClosed += (_, _) => { hotkeys.Resume(); editor = null; };
@@ -640,7 +693,7 @@ public sealed class PanelForm : ScaledForm
         }
 
         if (entry != null) editor.SelectEntry(entry);
-        else if (startNew) editor.StartNew(newName, selectedGroup);
+        else editor.StartNew(newName, selectedGroup);
         editor.Show();
         editor.Activate();
         NativeMethods.SetForegroundWindow(editor.Handle);
@@ -657,7 +710,7 @@ public sealed class PanelForm : ScaledForm
         if (handle.Typing != typing)
         {
             handle.Typing = typing;
-            tooltip.SetToolTip(handle, typing ? "Typing… click to stop" : "Drag to move");
+            tooltip.SetToolTip(handle, typing ? Lang.T.TypingClickToStop : Lang.T.DragToMove);
         }
 
         var done = typing ? sender.Progress : 0;
@@ -707,6 +760,7 @@ public sealed class PanelForm : ScaledForm
         base.OnLoad(e);
 
         var state = PanelState.Load(baseDir);
+        pickedLanguage = state.Language;
         if (state.Group.Length > 0) SelectGroup(state.Group);
         if (state.Location is { } saved && PanelState.IsOnScreen(saved, Size, Screen.AllScreens.Select(s => s.WorkingArea)))
             Location = saved;
@@ -724,7 +778,7 @@ public sealed class PanelForm : ScaledForm
 
     void SaveState()
     {
-        if (shown) new PanelState { Location = Location, Group = selectedGroup }.TrySave(baseDir);
+        if (shown) new PanelState { Location = Location, Group = selectedGroup, Language = pickedLanguage }.TrySave(baseDir);
     }
 
     protected override void OnFormClosing(FormClosingEventArgs e)
@@ -776,14 +830,23 @@ public sealed class PanelForm : ScaledForm
 
     void CreateTrayIcon()
     {
-        var showHide = new ToolStripMenuItem("Hide", null, (_, _) => ToggleVisible());
+        trayShowHide.Click += (_, _) => ToggleVisible();
+        trayAdd.Click += (_, _) => OpenEditor(null);
+        trayReload.Click += (_, _) => Reload();
+        trayExit.Click += (_, _) => Close();
+        foreach (var language in new[] { Language.English, Language.Turkish })
+        {
+            var item = new ToolStripMenuItem(Lang.NameOf(language)) { Tag = language };
+            item.Click += (_, _) => SetLanguage(language);
+            trayLanguage.DropDownItems.Add(item);
+        }
+
         trayMenu = new ContextMenuStrip();
-        trayMenu.Items.Add(showHide);
-        trayMenu.Items.Add(new ToolStripMenuItem("Add a command…", null, (_, _) => OpenEditor(null)));
-        trayMenu.Items.Add(new ToolStripMenuItem("Reload", null, (_, _) => Reload()));
-        trayMenu.Items.Add(new ToolStripSeparator());
-        trayMenu.Items.Add(new ToolStripMenuItem("Exit", null, (_, _) => Close()));
-        trayMenu.Opening += (_, _) => showHide.Text = Visible ? "Hide" : "Show";
+        trayMenu.Items.AddRange(new ToolStripItem[]
+            { trayShowHide, trayAdd, trayReload, trayLanguage, new ToolStripSeparator(), trayExit });
+        trayMenu.Opening += (_, _) => trayShowHide.Text = Visible ? Lang.T.TrayHide : Lang.T.TrayShow;
+        trayShowHide.Text = Lang.T.TrayHide;
+        ApplyTexts();
 
         trayIcon = new NotifyIcon
         {

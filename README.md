@@ -24,7 +24,7 @@ Commands show 10 at a time, in two columns. Use ‹ › or the mouse wheel to tu
 
 Drag the panel by its title. It comes back where you left it the next time you start it.
 
-Not using it for a while? Click **–** and the panel hides in the tray (the notification area next to the clock). Click the CmdOps icon there to bring it back where it was. Right-click the icon for **Add a command**, **Reload** and **Exit**. Clicking the tray moves focus to the taskbar, so click into your terminal again before sending a command.
+Not using it for a while? Click **–** and the panel hides in the tray (the notification area next to the clock). Click the CmdOps icon there to bring it back where it was. Right-click the icon for **Add a command**, **Reload**, **Language** and **Exit**. Clicking the tray moves focus to the taskbar, so click into your terminal again before sending a command.
 
 ### While a command is being typed
 
@@ -67,6 +67,10 @@ A shortcut needs Ctrl, Alt or Win in it, so it can't swallow normal typing. If a
 
 Shortcuts are plain Windows hotkeys. A VDI client that takes over the whole keyboard (usually in full-screen mode) keeps them for the remote machine; clicking the panel still works there.
 
+### Language
+
+CmdOps speaks English and Turkish. It starts in the language Windows is shown in. To change it, use the button at the bottom left of the command window, or **Language** in the tray menu. The choice is remembered.
+
 ## Getting the exe
 
 Build it with the .NET SDK (8 or later):
@@ -91,12 +95,15 @@ Click **+** on the panel. A window opens with two things to fill in: the name on
 
 ![The command editor: the list of commands on the left; name, command, group, window rule and shortcut on the right](docs/images/editor.png)
 
-To change a command, right-click it on the panel, or click ✎ and pick it from the list. The same window lets you:
+To change a command, right-click it on the panel. **✎** opens the same window at the selected command, with the whole list next to it. The heading says whether you're adding a new command or editing one.
+
+Every field has a small ⓘ next to it. Point at it, or click it, to see what the field is for. The same window lets you:
 
 - put the command in a **group**: type a new name or click one of the existing ones
 - say which **windows** the group goes with (see [Groups](#groups))
 - give the command a **shortcut**: click the box and press the keys
 - mark where the cursor should end up, with **Insert {cursor}**
+- mark it as a **secret** (see [Passwords](#passwords))
 - **delete** it (the button asks once more before it does)
 - move it up or down within its group with ↑ ↓
 
@@ -119,6 +126,18 @@ docker exec -it {cursor} bash
 
 CmdOps types `docker exec -it  bash` and then presses ← five times, so the cursor sits where the container name goes. It works in anything where ← moves the cursor, which includes every common shell.
 
+### Passwords
+
+Turn on **Secret** in the command window for a password or token. Then:
+
+- The panel, its tooltips and the list show dots instead of the text. Search finds a secret by its name only.
+- The command window hides it too. Click the eye to see it.
+- It is typed character by character, even in Paste mode, so it never touches the clipboard. `{cursor}` has no meaning in it.
+- In `commands.txt` it is encrypted by Windows for your user account (DPAPI). Someone who opens or copies the file can't read it. Neither can you on another PC: type it in again there.
+- When you turn an existing command into a secret, `commands.txt.bak` is removed, since it would still show the old text.
+
+What it doesn't do: hide what the far end shows. A password prompt shows nothing while you type, but on an ordinary command line the text appears on the screen like any other. Anyone using your unlocked Windows session can also click the eye. For more than a few passwords, use a password manager.
+
 ### The file behind it
 
 Your commands live in `commands.txt`, next to `CmdOps.exe`. The first time you add or edit a command it is created as a copy of `commands.example.txt`. Until then, the panel shows the example commands.
@@ -137,15 +156,17 @@ Shell in container = docker exec -it {cursor} bash
 
 [Production] @ prod; live
 Uptime = uptime
+DB password | secret = dpapi:AQAAANCMnd8BFdERjHoAwE...
 ```
 
 - One command per line: the button name, then `=`, then the command. You don't need to escape anything. Quotes, `$`, pipes and braces all go through as they are.
 - `[Name]` starts a group. Commands above the first group belong to none.
 - `[Name] @ text; other text` also tells the group which windows it goes with.
 - `Name | Ctrl+Alt+L = ...` gives the command a shortcut.
+- `Name | secret = ...` is a password or token. If you write one by hand it is shown as dots right away, but it stays readable in the file until the next time you save something in the command window.
 - Notepad keeps trailing spaces. If your editor is set to trim them, turn that off for this file.
 
-When the app saves the file it changes only the lines you edited. Comments, blank lines and the order stay as they were, and the version before the change is kept as `commands.txt.bak`.
+When the app saves the file it changes only the lines you edited. Comments, blank lines and the order stay as they were, and the version before the change is kept as `commands.txt.bak` (except when a secret would be readable in it).
 
 `commands.txt` is never part of the repo (it's in `.gitignore`), so updating CmdOps never touches your list.
 
@@ -213,10 +234,10 @@ The windows are drawn for the scale of the monitor they're on (per-monitor DPI),
 ## What it doesn't do
 
 - **No keyboard hooks.** It never listens to what you type in other windows. The only input it reacts to is clicks and the mouse wheel on the panel itself, the keys you type into its own windows, and the shortcuts you've set, which Windows reports one combination at a time.
-- **No network access.** The only files it writes are next to the exe: `commands.txt` and `commands.txt.bak` when you add or change a command, and `state.ini`, which remembers where the panel was. `settings.ini` is yours; it is read, never written.
+- **No network access.** The only files it writes are next to the exe: `commands.txt` and `commands.txt.bak` when you add or change a command, and `state.ini`, which remembers where the panel was and the language. `settings.ini` is yours; it is read, never written.
 - **No autostart.** It only runs when you launch it.
 
-Don't put passwords in the command list. It's a plain text file.
+The command list is a plain text file. Mark passwords as [secret](#passwords), so they are encrypted in it.
 
 ## Known limitations
 
@@ -245,7 +266,8 @@ dotnet test
 
 - `src/CmdOps/` is the app. The panel is in `PanelForm.cs`, the command editor in `CommandEditorForm.cs`.
 - Sending text: `TypingPlan.cs` works out the key presses, `Typist.cs` sends them and guards the focus, `TextSender.cs` picks the mode and looks after the clipboard. Keyboard layouts for Keys mode are in `KeyLayout.cs`.
-- The command file: `CommandDocument.cs` reads it, changes it and writes it back without disturbing the rest.
+- The command file: `CommandDocument.cs` reads it, changes it and writes it back without disturbing the rest. `SecretBox.cs` encrypts the secrets.
+- Every text on the screen is in `Texts.cs`, in English and Turkish. A test fails if one is missing in either.
 - Search, paging, the search-box keys and the focus rules are in `CommandSearch.cs`, `ResultPager.cs`, `SearchKeys.cs` and `FocusRules.cs`.
 - `tests/CmdOps.Tests/` has xUnit tests for all of the above, and for the layout of the panel at different display scales.
 
@@ -256,7 +278,7 @@ set CMDOPS_E2E=1
 dotnet test
 ```
 
-They are safe to run with other windows open. Every key goes through the same focus check as in the app, so nothing is typed unless the test's own window is in front.
+Leave the mouse and keyboard alone while they run. Nothing is typed unless the test's own window is in front, so if another window takes over, a test fails instead of typing there.
 
 ## Requirements
 

@@ -22,7 +22,8 @@ public static class CommandSearch
         foreach (var e in all)
         {
             if (words.All(w => Contains(e.Name, w))) nameMatches.Add(e);
-            else if (words.All(w => Contains(e.Name, w) || Contains(e.Text, w))) otherMatches.Add(e);
+            // A secret is found by its name only: its text must not be guessable by trying searches.
+            else if (!e.IsSecret && words.All(w => Contains(e.Name, w) || Contains(e.Text, w))) otherMatches.Add(e);
         }
         nameMatches.AddRange(otherMatches);
         return nameMatches;

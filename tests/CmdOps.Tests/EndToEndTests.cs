@@ -28,6 +28,7 @@ public class EndToEndTests
     [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hWnd);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
     delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+    [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber(); // goes up with every change
     const uint WM_CLOSE = 0x0010;
 
     /// <summary>A window with one text box, brought to the front for the test and closed after it.</summary>
@@ -159,8 +160,11 @@ public class EndToEndTests
         throw new InvalidOperationException(otherwise);
     }
 
-    static void Press(Win32Input keys, string combo)
+    // The app types into whatever is in front, so a shortcut is only pressed while that is our own window.
+    static void Press(Win32Input keys, string combo, IntPtr window)
     {
+        if (NativeMethods.GetForegroundWindow() != window)
+            throw new InvalidOperationException("Another window came to the front: don't use the computer while this test runs.");
         Assert.True(KeyCombo.TryParse(combo, out var parsed));
         var strokes = TypingPlan.Paste(parsed, 0).Steps[0].Strokes; // down in order, up in reverse
         Assert.Equal(strokes.Length, keys.Send(strokes));
@@ -176,8 +180,12 @@ public class EndToEndTests
         File.Copy(exe, dir.File("CmdOps.exe"));
         if (File.Exists(exe + ".config")) File.Copy(exe + ".config", dir.File("CmdOps.exe.config"));
         dir.Write(CommandFile.UserFileName,
-            "Whoami = whoami\r\nFollow logs = docker logs -f --tail 100 \r\nShell | Ctrl+Alt+F9 = docker exec -it {cursor} bash\r\n");
-        dir.Write(Settings.FileName, "Hotkey = Ctrl+Alt+F10\r\nDelay = 0\r\n");
+            "Whoami = whoami\r\nFollow logs = docker logs -f --tail 100 \r\nShell | Ctrl+Alt+F9 = docker exec -it {cursor} bash\r\n"
+            + "DB | Ctrl+Alt+F8 | secret = " + SecretBox.Protect("pa{cursor}ss ğ|1") + "\r\n");
+        // Paste mode, to prove that a secret is typed anyway and stays off the clipboard.
+        dir.Write(Settings.FileName, "Hotkey = Ctrl+Alt+F10\r\nDelay = 0\r\nMode = Paste\r\n");
+        using var clipboard = new SystemClipboard();
+        Assert.True(clipboard.TryCapture(out var mine)); // whatever the person running the tests had copied
 
         using var app = Process.Start(new ProcessStartInfo(dir.File("CmdOps.exe")) { UseShellExecute = false })!;
         var panel = IntPtr.Zero;
@@ -188,15 +196,25 @@ public class EndToEndTests
             using var window = new TargetWindow();
             var keys = new Win32Input();
 
+            // 0. A secret arrives as the plain text, character by character, and the clipboard never changes.
+            Clipboard.SetText("what I had copied");
+            var sequence = GetClipboardSequenceNumber();
+            Press(keys, "Ctrl+Alt+F8", window.Handle);
+            window.WaitForText("pa{cursor}ss ğ|1");
+            Assert.Equal("pa{cursor}ss ğ|1", window.Text);
+            Assert.Equal(sequence, GetClipboardSequenceNumber());
+            window.Clear();
+
             // 1. A command's own shortcut types it into the window in front and leaves the cursor at {cursor}.
-            Press(keys, "Ctrl+Alt+F9");
+            Press(keys, "Ctrl+Alt+F9", window.Handle);
             window.WaitForText("docker exec -it  bash");
             Assert.Equal("docker exec -it  bash", window.Text);
             Assert.Equal("docker exec -it ".Length, window.Caret);
             window.Clear();
 
             // 2. The search shortcut moves the keyboard to the panel's search box...
-            Press(keys, "Ctrl+Alt+F10");
+            TargetWindow.Pump(TextSender.ClipboardRestoreMs + 300); // shortcuts are ignored until the clipboard is back
+            Press(keys, "Ctrl+Alt+F10", window.Handle);
             WaitFor(() => NativeMethods.GetForegroundWindow() == panel ? panel : IntPtr.Zero, "the search box did not take the focus");
 
             // ...typing there narrows the list, and Enter sends the match to the window we came from.
@@ -210,7 +228,8 @@ public class EndToEndTests
             Assert.Equal(window.Handle, NativeMethods.GetForegroundWindow());
 
             // 3. Closing while the search box has the keyboard is a clean exit, not an error dialog.
-            Press(keys, "Ctrl+Alt+F10");
+            TargetWindow.Pump(TextSender.ClipboardRestoreMs + 300); // shortcuts are ignored until the clipboard is back
+            Press(keys, "Ctrl+Alt+F10", window.Handle);
             WaitFor(() => NativeMethods.GetForegroundWindow() == panel ? panel : IntPtr.Zero, "the search box did not take the focus again");
             PostMessage(panel, WM_CLOSE, IntPtr.Zero, IntPtr.Zero);
             Assert.True(app.WaitForExit(5000), "CmdOps did not close: it is probably showing an error");
@@ -223,6 +242,7 @@ public class EndToEndTests
                 if (panel != IntPtr.Zero) PostMessage(panel, WM_CLOSE, IntPtr.Zero, IntPtr.Zero); // a normal close: the tray icon goes too
                 if (!app.WaitForExit(3000)) app.Kill();
             }
+            clipboard.Restore(mine);
         }
     });
 
@@ -318,6 +338,30 @@ public class EndToEndTests
             Assert.Equal(TypeOutcome.Completed, result.Outcome);
             Assert.Equal("docker ps -a", window.Text);
             Assert.Equal("what I had copied", Clipboard.GetText());
+        }
+        finally { clipboard.Restore(mine); }
+    });
+
+    [EndToEndFact]
+    public void Secret_InPasteMode_IsTyped_AndTheClipboardNeverChanges() => Sta.Run(() =>
+    {
+        using var clipboard = new SystemClipboard();
+        Assert.True(clipboard.TryCapture(out var mine));
+        try
+        {
+            Clipboard.SetText("what I had copied");
+            using var window = new TargetWindow();
+            string? status = null;
+            using var sender = new TextSender(new Win32Input(), new SystemClipboard(), new UiClock(), s => status = s, background: true)
+                { Mode = SendMode.Paste, Delay = 0 };
+
+            var sequence = GetClipboardSequenceNumber();
+            sender.Send("pa{cursor}ss ğ|1", window.Handle, markers: false, secret: true);
+            window.WaitForText("pa{cursor}ss ğ|1");
+
+            Assert.Equal("pa{cursor}ss ğ|1", window.Text);
+            Assert.Null(status);
+            Assert.Equal(sequence, GetClipboardSequenceNumber());
         }
         finally { clipboard.Restore(mine); }
     });
