@@ -1,3 +1,5 @@
+using System;
+using System.Drawing;
 using Xunit;
 
 namespace CmdOps.Tests;
@@ -25,5 +27,18 @@ public class AppIconTests
         var background = bmp.GetPixel(1, 8).GetBrightness();
         var line = bmp.GetPixel(8, 4).GetBrightness();
         Assert.True(line > background + 0.3f, $"line {line} vs background {background}");
+    }
+
+    // Explorer and shortcuts take their icon from inside the exe. Without one they show an empty page.
+    [Fact]
+    public void TheExe_CarriesTheSameIcon()
+    {
+        var exe = new Uri(typeof(AppIcon).Assembly.CodeBase).LocalPath;
+        using var icon = Icon.ExtractAssociatedIcon(exe);
+        using var actual = icon!.ToBitmap();
+        using var expected = AppIcon.Draw(actual.Width);
+        for (var x = 0; x < actual.Width; x++)
+            for (var y = 0; y < actual.Height; y++)
+                Assert.Equal(expected.GetPixel(x, y).ToArgb(), actual.GetPixel(x, y).ToArgb());
     }
 }

@@ -11,6 +11,8 @@
     <AssemblyName>CmdOps</AssemblyName>
     <!-- Per-monitor DPI awareness: the windows are drawn sharp at every display scale. -->
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- Shown by Explorer and shortcuts. The same drawing as AppIcon.cs. -->
+    <ApplicationIcon>app.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
