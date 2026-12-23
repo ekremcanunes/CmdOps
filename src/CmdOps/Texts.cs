@@ -95,6 +95,7 @@ public sealed class Texts
         ClipEmpty = "Henüz bir şey kopyalanmadı",
         ClipNoMatches = "Panoda eşleşme yok",
         ClipRightClick = "Seçenekler için sağ tıklayın",
+        ClipLines = "{0} satır",
         ClipKeep = "Kalıcı komut olarak ekle…",
         ClipDelete = "Geçmişten sil",
         ClipClear = "Tümünü temizle",
@@ -231,6 +232,7 @@ public sealed class Texts
     public string ClipEmpty { get; private set; } = "Nothing copied yet";
     public string ClipNoMatches { get; private set; } = "No matches on the clipboard";
     public string ClipRightClick { get; private set; } = "Right-click for options";
+    public string ClipLines { get; private set; } = "{0} lines";
     public string ClipKeep { get; private set; } = "Add as a command…";
     public string ClipDelete { get; private set; } = "Delete from the history";
     public string ClipClear { get; private set; } = "Clear all";

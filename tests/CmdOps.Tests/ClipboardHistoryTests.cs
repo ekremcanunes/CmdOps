@@ -41,7 +41,37 @@ public class ClipboardHistoryTests
         var h = new ClipboardHistory();
         h.Add("  one\r\n\ttwo  three ");
         Assert.Equal("  one\r\n\ttwo  three ", h.Items[0].Text);
-        Assert.Equal("one two three", h.Items[0].Name);
+        Assert.Equal("one ⏎ two three", h.Items[0].Name);
+        Assert.Equal(2, ClipboardHistory.LineCount("a\r\n\r\n b\n"));
+    }
+
+    [Theory]
+    [InlineData(240, 1f)]
+    [InlineData(280, 1.25f)]
+    [InlineData(280, 2f)]
+    public void Panel_CopiedTextsTakeTheWholeWidth_FivePerPage(int width, float scale)
+    {
+        using var dir = new TempDir();
+        dir.Write(CommandFile.UserFileName, "Disk = df -h\r\n");
+        using var form = new PanelForm(dir.Path, new Settings(SendMode.Type, 5, width), scale);
+        var command = form.Places().Single(p => p.Key == "tile Disk").Value;
+        form.SetClipboardHistory(true);
+        form.SelectGroup(ClipboardHistory.Group);
+        for (var i = 0; i < 12; i++) form.AddCopied("copy " + i);
+
+        Assert.Equal("1 / 3", form.PageLabelText);
+        Assert.Equal(5, form.VisibleCommandNames.Length);
+        var places = form.Places().ToList();
+        var client = new System.Drawing.Rectangle(System.Drawing.Point.Empty, form.PanelPreferredSize);
+        foreach (var tile in places.Where(p => p.Key.StartsWith("tile")))
+        {
+            Assert.True(client.Contains(tile.Value));
+            Assert.True(tile.Value.Width >= 2 * command.Width);
+            Assert.DoesNotContain(places, p => p.Key != tile.Key && p.Value.IntersectsWith(tile.Value));
+        }
+
+        form.SelectGroup("");
+        Assert.Equal(command, form.Places().Single(p => p.Key == "tile Disk").Value); // and back to two columns
     }
 
     // ----- On the panel -----

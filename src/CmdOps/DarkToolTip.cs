@@ -20,6 +20,8 @@ internal sealed class DarkToolTip : ToolTip
     {
         this.ui = ui;
         OwnerDraw = true;
+        UseFading = false;    // readable at once, not see-through for the first moments
+        UseAnimation = false;
         ShowAlways = true;    // the panel is never the active window
         AutoPopDelay = 30000; // long enough to read an explanation
         Popup += OnPopup;
