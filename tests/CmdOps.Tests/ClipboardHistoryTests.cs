@@ -79,7 +79,7 @@ public class ClipboardHistoryTests
     static PanelForm Form(TempDir dir) => new(dir.Path, Settings.Default, 1f);
 
     [Fact]
-    public void Panel_StartsOff_AndSaysHowToTurnItOn()
+    public void Panel_WhenOff_SaysHowToTurnItOn()
     {
         using var dir = new TempDir();
         using var form = Form(dir);
@@ -158,8 +158,9 @@ public class ClipboardHistoryTests
     [Fact]
     public void State_RemembersOnlyTheSwitch()
     {
-        Assert.False(PanelState.Parse("").ClipboardHistory);
-        Assert.True(PanelState.Parse(new PanelState { ClipboardHistory = true }.Format()).ClipboardHistory);
+        Assert.True(PanelState.Parse("").ClipboardHistory); // on in a fresh copy
+        foreach (var on in new[] { true, false })
+            Assert.Equal(on, PanelState.Parse(new PanelState { ClipboardHistory = on }.Format()).ClipboardHistory);
     }
 
     [Fact]

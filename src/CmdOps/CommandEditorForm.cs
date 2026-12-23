@@ -78,7 +78,7 @@ public sealed class CommandEditorForm : ScaledForm
     readonly HotkeyBox hotkeyBox = new();
     readonly ListBox list = new();
     readonly Label headingLabel, nameLabel, commandLabel, hintLabel, groupLabel, matchLabel, hotkeyLabel, statusLabel;
-    readonly FlatButton secretButton, eyeButton, cursorButton, clearHotkeyButton, saveButton, deleteButton;
+    readonly FlatButton secretButton, eyeButton, cursorButton, clearHotkeyButton, saveButton, deleteButton, deleteAllButton, backButton;
     readonly FlatButton upButton, downButton, notepadButton, languageButton;
     readonly FlatButton nameInfo, commandInfo, secretInfo, cursorInfo, groupInfo, matchInfo, hotkeyInfo;
     readonly List<FlatButton> groupChips = new();
@@ -95,7 +95,7 @@ public sealed class CommandEditorForm : ScaledForm
     KeyCombo? loadedHotkey;
     bool isSecret, loadedIsSecret;
     bool secretUnreadable;      // stored on another PC or account: kept as it is unless a new one is typed
-    bool loading, confirmDelete, closeArmed;
+    bool loading, confirmDelete, confirmDeleteAll, closeArmed;
 
     /// <summary>Called when a language is picked here. Null: only this window changes.</summary>
     public Action<Language>? LanguagePicked { get; set; }
@@ -185,6 +185,8 @@ public sealed class CommandEditorForm : ScaledForm
 
         statusLabel = AddLabel();
         deleteButton = AddButton(ButtonKind.Danger, "", Delete, focusable: true);
+        deleteAllButton = AddButton(ButtonKind.Danger, "", DeleteAll, focusable: true);
+        backButton = AddButton(ButtonKind.Plain, Glyphs.Back, GoBack);
         saveButton = AddButton(ButtonKind.Accent, "", () => Save(), focusable: true);
         tooltip.SetToolTip(saveButton, "Ctrl+S");
 
@@ -192,7 +194,7 @@ public sealed class CommandEditorForm : ScaledForm
         statusTimer.Tick += (_, _) => { statusTimer.Stop(); statusLabel.Text = ""; };
 
         // Tab order: the fields in reading order, then Save.
-        var order = new Control[] { nameField, commandField, secretField, secretButton, groupField, matchField, hotkeyField, saveButton, deleteButton, filterField, list };
+        var order = new Control[] { nameField, commandField, secretField, secretButton, groupField, matchField, hotkeyField, saveButton, deleteButton, deleteAllButton, filterField, list };
         for (var i = 0; i < order.Length; i++) order[i].TabIndex = i;
 
         ReadDocument();
@@ -299,6 +301,9 @@ public sealed class CommandEditorForm : ScaledForm
         notepadButton.Text = t.OpenInNotepad;
         languageButton.Text = Lang.NameOf(Lang.Current == Language.Turkish ? Language.English : Language.Turkish);
         deleteButton.Text = confirmDelete ? t.ReallyDelete : t.Delete;
+        UpdateDeleteAll();
+        backButton.Text = t.Back;
+        tooltip.SetToolTip(backButton, t.BackTip);
 
         tooltip.SetToolTip(upButton, t.MoveUpTip);
         tooltip.SetToolTip(downButton, t.MoveDownTip);
@@ -400,13 +405,15 @@ public sealed class CommandEditorForm : ScaledForm
         statusLabel.Bounds = new Rectangle(rightX, y, rightWidth, ui.Px(22));
         y += statusLabel.Height + ui.Px(10);
         deleteButton.Bounds = new Rectangle(rightX, y, ui.Px(124), ui.Px(32));
+        deleteAllButton.Bounds = new Rectangle(deleteButton.Right + gap, y, ui.Px(160), ui.Px(32));
         saveButton.Bounds = new Rectangle(rightX + rightWidth - ui.Px(124), y, ui.Px(124), ui.Px(32));
         y += saveButton.Height + pad;
         var height = y;
 
         // Left column: filter, list, and the row of small buttons under it.
         var button = ui.Px(28);
-        filterField.Bounds = new Rectangle(pad, pad, leftWidth, field);
+        backButton.Bounds = new Rectangle(pad, pad, ui.Px(70), field);
+        filterField.Bounds = Rectangle.FromLTRB(backButton.Right + gap, pad, pad + leftWidth, pad + field);
         var bottomRow = height - pad - button;
         list.Bounds = Rectangle.FromLTRB(pad, filterField.Bottom + gap, pad + leftWidth, bottomRow - gap);
         upButton.Bounds = new Rectangle(pad, bottomRow, button, button);
@@ -826,6 +833,7 @@ public sealed class CommandEditorForm : ScaledForm
         if (editing == null) return;
         if (!confirmDelete)
         {
+            ResetDeleteConfirm();
             confirmDelete = true;
             deleteButton.Text = Lang.T.ReallyDelete;
             return;
@@ -840,8 +848,47 @@ public sealed class CommandEditorForm : ScaledForm
         ShowStatus(string.Format(Lang.T.Deleted, name), Theme.Success);
     }
 
+    /// <summary>Two presses, like Delete. The list as it was stays in commands.txt.bak.</summary>
+    internal void DeleteAll()
+    {
+        if (!confirmDeleteAll)
+        {
+            ResetDeleteConfirm();
+            confirmDeleteAll = true;
+            UpdateDeleteAll();
+            return;
+        }
+
+        document.RemoveAll();
+        if (!Write()) return;
+        RebuildGroupChips();
+        RebuildList(null);
+        BeginNew(null, null);
+        ShowStatus(Lang.T.AllDeleted, Theme.Success);
+    }
+
+    void UpdateDeleteAll()
+    {
+        var count = document.Entries.Count;
+        deleteAllButton.Enabled = count > 0;
+        deleteAllButton.Text = confirmDeleteAll ? string.Format(Lang.T.ReallyDeleteAll, count) : Lang.T.DeleteAll;
+    }
+
+    /// <summary>Back to the panel. Unsaved changes need a second press.</summary>
+    internal void GoBack()
+    {
+        if (IsDirty && !closeArmed)
+        {
+            closeArmed = true;
+            ShowStatus(Lang.T.UnsavedEsc, Theme.Warning);
+        }
+        else Close();
+    }
+
     void ResetDeleteConfirm()
     {
+        confirmDeleteAll = false;
+        UpdateDeleteAll();
         confirmDelete = false;
         deleteButton.Text = Lang.T.Delete;
     }
@@ -935,12 +982,7 @@ public sealed class CommandEditorForm : ScaledForm
                 Save();
                 return true;
             case Keys.Escape:
-                if (IsDirty && !closeArmed)
-                {
-                    closeArmed = true;
-                    ShowStatus(Lang.T.UnsavedEsc, Theme.Warning);
-                }
-                else Close();
+                GoBack();
                 return true;
         }
         return base.ProcessCmdKey(ref msg, keyData);
@@ -959,6 +1001,7 @@ public sealed class CommandEditorForm : ScaledForm
     }
 
     internal void PressEye() => ShowSecret(secretBox.PasswordChar != '\0');
+    internal string DeleteAllText => deleteAllButton.Text;
     internal bool SecretIsHidden => secretBox.PasswordChar != '\0';
     internal string SecretText => secretBox.Text;
     internal bool IsSecret => isSecret;

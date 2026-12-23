@@ -47,6 +47,8 @@ internal static class Glyphs
     public const string Close = "\uE8BB";
     public const string Minimize = "\uE921";
     public const string Info = "\uE946";
+    public const string Settings = "\uE713";
+    public const string Back = "\uE72B";
     public const string Show = "\uE7B3";
     public const string Hide = "\uED1A";
 }

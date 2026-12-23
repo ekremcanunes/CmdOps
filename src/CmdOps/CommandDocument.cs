@@ -193,6 +193,9 @@ public sealed class CommandDocument
         if (index >= 0) RemoveAt(index);
     }
 
+    /// <summary>Removes every command and group. Comments stay.</summary>
+    public void RemoveAll() => lines.RemoveAll(l => l.Entry != null || l.Header != null || l.IsBlank);
+
     /// <summary>Swaps a command with the one above (-1) or below (+1) in the same group. False at the edge.</summary>
     public bool Move(CommandEntry entry, int delta)
     {

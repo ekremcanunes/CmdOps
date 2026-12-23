@@ -5,7 +5,7 @@
 # [Name] starts a group. A shortcut goes after the name:  Button name | Ctrl+Alt+D = command
 # Lines starting with # are ignored. The panel reloads by itself when you save.
 #
-# You don't have to edit this file by hand: click + on the panel.
+# You don't have to edit this file by hand: click the gear on the panel.
 
 Disk usage = df -h
 Memory = free -h
