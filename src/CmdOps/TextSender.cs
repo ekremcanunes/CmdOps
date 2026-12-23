@@ -83,7 +83,8 @@ public sealed class TextSender : IDisposable
     /// unless everything checks out first; if that window loses focus on the way, the rest is dropped.
     /// </summary>
     /// <param name="markers">False for text that isn't a command (the clipboard): {cursor} stays as written.</param>
-    public void Send(string text, IntPtr target, bool markers = true)
+    /// <param name="secret">A password or token: typed literally, and never by way of the clipboard.</param>
+    public void Send(string text, IntPtr target, bool markers = true, bool secret = false)
     {
         if (string.IsNullOrEmpty(text) || IsBusy) return;
 
@@ -93,18 +94,18 @@ public sealed class TextSender : IDisposable
             return;
         }
 
-        var typed = TypedText.Parse(text, markers);
+        var typed = TypedText.Parse(text, markers && !secret);
         if (typed.Text.Length == 0) return;
 
         TypingPlan? plan;
-        switch (Mode)
+        switch (secret && Mode == SendMode.Paste ? SendMode.Type : Mode)
         {
             case SendMode.Keys:
                 var layout = Layout == KeyLayoutKind.US ? UsKeyLayout.Instance : LocalLayout(target);
                 plan = TypingPlan.Keys(typed, layout, out var error);
                 if (plan == null)
                 {
-                    showStatus(error!);
+                    showStatus(secret ? Messages.CannotTypeSecret : error!);
                     return;
                 }
                 break;

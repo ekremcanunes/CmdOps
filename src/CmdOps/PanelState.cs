@@ -10,7 +10,7 @@ using System.Text.RegularExpressions;
 namespace CmdOps;
 
 /// <summary>
-/// What the panel remembers between runs: where it was and which group it showed. Kept in state.ini next
+/// What the panel remembers between runs: where it was, which group it showed and the language. Kept in state.ini next
 /// to the exe, written by the app (settings.ini stays yours and is never rewritten).
 /// </summary>
 public sealed class PanelState
@@ -19,6 +19,8 @@ public sealed class PanelState
 
     public Point? Location { get; set; }
     public string Group { get; set; } = "";
+    /// <summary>The language picked in the app. Null until one is picked: then it follows Windows.</summary>
+    public Language? Language { get; set; }
 
     public static PanelState Parse(string content)
     {
@@ -34,6 +36,7 @@ public sealed class PanelState
             if (Is(key, "X") && TryInt(value, out var parsedX)) x = parsedX;
             else if (Is(key, "Y") && TryInt(value, out var parsedY)) y = parsedY;
             else if (Is(key, "Group")) state.Group = value;
+            else if (Is(key, "Language") && Lang.TryParse(value, out var language)) state.Language = language;
         }
         if (x.HasValue && y.HasValue) state.Location = new Point(x.Value, y.Value);
         return state;
@@ -48,6 +51,7 @@ public sealed class PanelState
             text.Append("Y = ").Append(p.Y.ToString(CultureInfo.InvariantCulture)).Append("\r\n");
         }
         if (Group.Length > 0) text.Append("Group = ").Append(Group).Append("\r\n");
+        if (Language is { } language) text.Append("Language = ").Append(Lang.Code(language)).Append("\r\n");
         return text.ToString();
     }
 

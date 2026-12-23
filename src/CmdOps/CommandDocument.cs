@@ -11,6 +11,7 @@ namespace CmdOps;
 ///
 /// One command per line:   Button name = command
 /// With a shortcut:        Button name | Ctrl+Alt+D = command
+/// A password or token:    Button name | secret = dpapi:...
 /// A group starts with:    [Group name]              or   [Group name] @ text in the window title
 /// Lines starting with # are comments. Everything after the first "=" is the command, sent as written
 /// (leading spaces trimmed, trailing spaces kept so the cursor can stop there).
@@ -36,6 +37,12 @@ public sealed class CommandDocument
 
     /// <summary>The file started with a UTF-8 byte order mark; it is written back the same way.</summary>
     public bool HasBom { get; set; }
+
+    /// <summary>
+    /// Text that used to be readable in the file has become a secret. The version on disk still shows it, so
+    /// the next save must not keep that version as a backup.
+    /// </summary>
+    public bool ForgetPrevious { get; set; }
 
     public static CommandDocument Parse(string content)
     {
@@ -72,26 +79,37 @@ public sealed class CommandDocument
         var eq = s.IndexOf('=');
         if (eq < 1) return line; // not a command: left alone
 
-        SplitHotkey(s.Substring(0, eq).Trim(), out var name, out var hotkey);
-        line.Entry = new CommandEntry(name, s.Substring(eq + 1).TrimStart(), group, hotkey);
+        SplitAttributes(s.Substring(0, eq).Trim(), out var name, out var hotkey, out var secret);
+        var text = s.Substring(eq + 1).TrimStart();
+        if (secret && SecretBox.IsProtected(text)) text = text.TrimEnd();
+        line.Entry = new CommandEntry(name, text, group, hotkey, secret);
         return line;
     }
 
-    /// <summary>"Name | Ctrl+Alt+D" is a name and a shortcut. Any other text after a "|" is part of the name.</summary>
-    internal static void SplitHotkey(string left, out string name, out KeyCombo? hotkey)
+    /// <summary>
+    /// "Name | Ctrl+Alt+D | secret" is a name, a shortcut and the secret mark (either may be missing, in any
+    /// order). Any other text after a "|" is part of the name.
+    /// </summary>
+    internal static void SplitAttributes(string left, out string name, out KeyCombo? hotkey, out bool secret)
     {
         name = left;
         hotkey = null;
-        var bar = left.LastIndexOf('|');
-        if (bar < 1) return;
-
-        var head = left.Substring(0, bar).Trim();
-        if (head.Length > 0 && KeyCombo.TryParse(left.Substring(bar + 1), out var combo) && combo.IsGlobal)
+        secret = false;
+        while (true)
         {
+            var bar = name.LastIndexOf('|');
+            var head = bar < 1 ? "" : name.Substring(0, bar).Trim();
+            if (head.Length == 0) return;
+
+            var last = name.Substring(bar + 1).Trim();
+            if (!secret && string.Equals(last, SecretMark, StringComparison.OrdinalIgnoreCase)) secret = true;
+            else if (hotkey == null && KeyCombo.TryParse(last, out var combo) && combo.IsGlobal) hotkey = combo;
+            else return;
             name = head;
-            hotkey = combo;
         }
     }
+
+    const string SecretMark = "secret";
 
     static string[] SplitMatch(string text)
         => text.Split(';').Select(p => p.Trim()).Where(p => p.Length > 0).ToArray();
@@ -123,34 +141,49 @@ public sealed class CommandDocument
     }
 
     /// <summary>Adds a command at the end of its group. A group that doesn't exist yet is started at the end of the file.</summary>
-    public CommandEntry Add(string name, string text, string group, KeyCombo? hotkey)
+    public CommandEntry Add(string name, string text, string group, KeyCombo? hotkey, bool secret = false)
     {
         group = group.Trim();
         var existing = Groups.FirstOrDefault(g => SameGroup(g.Name, group));
-        var entry = new CommandEntry(name, text, existing?.Name ?? group, hotkey);
+        var entry = new CommandEntry(name, text, existing?.Name ?? group, hotkey, secret);
         Insert(new Line { Raw = Format(entry), Entry = entry });
         endsWithNewline = true;
         return entry;
     }
 
     /// <summary>Changes a command where it stands. A new group moves it to the end of that group.</summary>
-    public CommandEntry Update(CommandEntry old, string name, string text, string group, KeyCombo? hotkey)
+    public CommandEntry Update(CommandEntry old, string name, string text, string group, KeyCombo? hotkey, bool secret = false)
     {
         var index = IndexOf(old);
         if (index < 0) throw new ArgumentException("The command is not in this file.", nameof(old));
+
+        if (secret && !old.IsSecret) ForgetPrevious = true;
 
         group = group.Trim();
         if (!SameGroup(old.Group, group))
         {
             RemoveAt(index);
-            return Add(name, text, group, hotkey);
+            return Add(name, text, group, hotkey, secret);
         }
 
-        var entry = new CommandEntry(name, text, old.Group, hotkey);
+        var entry = new CommandEntry(name, text, old.Group, hotkey, secret);
         var line = lines[index];
-        if (old.Name != name || old.Text != text || !Nullable.Equals(old.Hotkey, hotkey)) line.Raw = Format(entry);
+        if (old.Name != name || old.Text != text || old.IsSecret != secret || !Nullable.Equals(old.Hotkey, hotkey))
+            line.Raw = Format(entry);
         line.Entry = entry;
         return entry;
+    }
+
+    /// <summary>Encrypts secrets that were written into the file by hand and are still readable.</summary>
+    public void SealSecrets()
+    {
+        foreach (var line in lines)
+        {
+            if (line.Entry is not { IsSecret: true } entry || entry.Text.Length == 0 || SecretBox.IsProtected(entry.Text)) continue;
+            line.Entry = new CommandEntry(entry.Name, SecretBox.Protect(entry.Text), entry.Group, entry.Hotkey, secret: true);
+            line.Raw = Format(line.Entry);
+            ForgetPrevious = true;
+        }
     }
 
     /// <summary>Removes a command. A group left without commands or comments goes with it.</summary>
@@ -199,7 +232,8 @@ public sealed class CommandDocument
         => lines.Count == 0 ? "" : string.Join(newline, lines.Select(l => l.Raw)) + (endsWithNewline ? newline : "");
 
     static string Format(CommandEntry entry)
-        => entry.Name + (entry.Hotkey is { } hotkey ? " | " + hotkey : "") + " = " + entry.Text;
+        => entry.Name + (entry.Hotkey is { } hotkey ? " | " + hotkey : "") + (entry.IsSecret ? " | " + SecretMark : "")
+         + " = " + entry.Text;
 
     int IndexOf(CommandEntry entry) => lines.FindIndex(l => ReferenceEquals(l.Entry, entry));
 

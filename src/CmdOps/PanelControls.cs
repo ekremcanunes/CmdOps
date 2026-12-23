@@ -94,7 +94,7 @@ internal sealed class GripLabel : Control
         if (typing)
         {
             Ui.DrawGlyph(g, Glyphs.Stop, ui.Icons, icon, Theme.Accent);
-            TextRenderer.DrawText(g, "Stop", ui.Bold, text, Theme.Accent, Flags);
+            TextRenderer.DrawText(g, Lang.T.Stop, ui.Bold, text, Theme.Accent, Flags);
         }
         else
         {

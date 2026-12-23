@@ -73,14 +73,18 @@ public sealed class CommandEditorForm : ScaledForm
     readonly KeyCombo? searchHotkey;
     readonly Action onSaved;
 
-    readonly FieldBox filterField, nameField, commandField, groupField, matchField, hotkeyField;
-    readonly TextBox filterBox, nameBox, commandBox, groupBox, matchBox;
+    readonly FieldBox filterField, nameField, commandField, secretField, groupField, matchField, hotkeyField;
+    readonly TextBox filterBox, nameBox, commandBox, secretBox, groupBox, matchBox;
     readonly HotkeyBox hotkeyBox = new();
     readonly ListBox list = new();
-    readonly Label nameLabel, commandLabel, hintLabel, groupLabel, matchLabel, hotkeyLabel, statusLabel;
-    readonly FlatButton cursorButton, clearHotkeyButton, saveButton, deleteButton, upButton, downButton, notepadButton;
+    readonly Label headingLabel, nameLabel, commandLabel, hintLabel, groupLabel, matchLabel, hotkeyLabel, statusLabel;
+    readonly FlatButton secretButton, eyeButton, cursorButton, clearHotkeyButton, saveButton, deleteButton;
+    readonly FlatButton upButton, downButton, notepadButton, languageButton;
+    readonly FlatButton nameInfo, commandInfo, secretInfo, cursorInfo, groupInfo, matchInfo, hotkeyInfo;
     readonly List<FlatButton> groupChips = new();
-    readonly ToolTip tooltip = new();
+    readonly Dictionary<TextBox, Func<string>> cues = new(); // the grey hint in an empty box
+    readonly Dictionary<FlatButton, Func<Texts, string>> infos = new();
+    readonly DarkToolTip tooltip, infoTip;
     readonly Timer statusTimer = new() { Interval = 3500 };
     Rectangle groupChipArea;
 
@@ -89,7 +93,12 @@ public sealed class CommandEditorForm : ScaledForm
     CommandEntry? editing;      // null: a new command
     string loadedName = "", loadedText = "", loadedGroup = "", loadedMatch = "";
     KeyCombo? loadedHotkey;
+    bool isSecret, loadedIsSecret;
+    bool secretUnreadable;      // stored on another PC or account: kept as it is unless a new one is typed
     bool loading, confirmDelete, closeArmed;
+
+    /// <summary>Called when a language is picked here. Null: only this window changes.</summary>
+    public Action<Language>? LanguagePicked { get; set; }
 
     /// <param name="searchHotkey">The shortcut that opens the search box; a command can't have the same one.</param>
     /// <param name="onSaved">Called after every change to commands.txt.</param>
@@ -103,7 +112,9 @@ public sealed class CommandEditorForm : ScaledForm
         this.searchHotkey = searchHotkey;
         this.onSaved = onSaved;
 
-        Text = "CmdOps commands";
+        tooltip = new DarkToolTip(() => Ui);
+        infoTip = new DarkToolTip(() => Ui) { InitialDelay = 150, ReshowDelay = 50 };
+
         FormBorderStyle = FormBorderStyle.FixedSingle;
         MaximizeBox = false;
         MinimizeBox = false;
@@ -113,7 +124,7 @@ public sealed class CommandEditorForm : ScaledForm
         Icon = AppIcon.Create(32);
 
         // ----- Left: the list -----
-        filterField = AddField(out filterBox, hint: "Filter");
+        filterField = AddField(out filterBox, cue: () => Lang.T.Filter);
         filterField.Glyph = Glyphs.Search;
         filterBox.TextChanged += (_, _) => RebuildList(editing);
 
@@ -127,76 +138,99 @@ public sealed class CommandEditorForm : ScaledForm
         list.HandleCreated += (_, _) => NativeMethods.UseDarkScrollBars(list.Handle);
         Controls.Add(list);
 
-        upButton = AddButton(ButtonKind.Icon, "", Glyphs.Up, "Move up within its group", () => MoveEntry(-1));
-        downButton = AddButton(ButtonKind.Icon, "", Glyphs.Down, "Move down within its group", () => MoveEntry(1));
-        notepadButton = AddButton(ButtonKind.Plain, "Open in Notepad", "", "Edit commands.txt as text", OpenNotepad);
+        upButton = AddButton(ButtonKind.Icon, Glyphs.Up, () => MoveEntry(-1));
+        downButton = AddButton(ButtonKind.Icon, Glyphs.Down, () => MoveEntry(1));
+        notepadButton = AddButton(ButtonKind.Plain, "", OpenNotepad);
+        languageButton = AddButton(ButtonKind.Plain, "", SwitchLanguage);
 
-        // ----- Right: one command -----
-        nameLabel = AddLabel("Name on the button");
-        nameField = AddField(out nameBox, hint: "Follow logs");
+        // ----- Right: one command. Every field has an (i) that says what it is for. -----
+        headingLabel = AddLabel();
+        headingLabel.ForeColor = Theme.Text;
+        headingLabel.AutoEllipsis = true;
 
-        commandLabel = AddLabel("Command");
-        cursorButton = AddButton(ButtonKind.Plain, "Insert {cursor}", "",
-            "After the command is typed, the cursor goes back to this spot", InsertCursorMarker);
+        nameLabel = AddLabel();
+        nameInfo = AddInfo(t => t.NameInfo);
+        nameField = AddField(out nameBox, cue: () => Lang.T.NameHint);
+
+        commandLabel = AddLabel();
+        commandInfo = AddInfo(t => t.CommandInfo);
+        secretButton = AddButton(ButtonKind.Chip, "", ToggleSecret, focusable: true);
+        secretInfo = AddInfo(t => t.SecretInfo);
+        cursorButton = AddButton(ButtonKind.Plain, "", InsertCursorMarker);
+        cursorInfo = AddInfo(t => t.InsertCursorTip);
         commandField = AddField(out commandBox, mono: true);
         commandBox.Multiline = true;   // long commands wrap; a line break is still never part of a command
         commandBox.WordWrap = true;
         commandBox.AcceptsReturn = false;
-        hintLabel = AddLabel("");
 
-        groupLabel = AddLabel("Group (optional)");
-        groupField = AddField(out groupBox, hint: "Docker");
+        // A secret has its own box in the same place: one line, shown as dots until the eye is clicked.
+        secretField = AddField(out secretBox, mono: true, cue: () => secretUnreadable ? Lang.T.SecretUnreadableCue : Lang.T.SecretNewCue);
+        eyeButton = AddButton(ButtonKind.Icon, Glyphs.Show, () => ShowSecret(secretBox.PasswordChar != '\0'));
+        hintLabel = AddLabel();
+
+        groupLabel = AddLabel();
+        groupInfo = AddInfo(t => t.GroupInfo);
+        groupField = AddField(out groupBox, cue: () => Lang.T.GroupHint);
         groupBox.TextChanged += (_, _) => OnGroupTyped();
 
-        matchLabel = AddLabel("Show this group when the window title contains");
-        matchField = AddField(out matchBox, hint: "prod; staging");
+        matchLabel = AddLabel();
+        matchInfo = AddInfo(t => t.MatchInfo);
+        matchField = AddField(out matchBox, cue: () => Lang.T.MatchHint);
 
-        hotkeyLabel = AddLabel("Shortcut (optional): types the command from any window");
-        hotkeyField = AddField(out _, hotkeyBox, hint: "Click here, then press the keys");
+        hotkeyLabel = AddLabel();
+        hotkeyInfo = AddInfo(t => t.HotkeyInfo);
+        hotkeyField = AddField(out _, hotkeyBox, cue: () => Lang.T.HotkeyCue);
         hotkeyBox.ComboChanged += (_, _) => OnEdited();
-        clearHotkeyButton = AddButton(ButtonKind.Plain, "Clear", "", "Remove the shortcut",
-            () => { hotkeyBox.Combo = null; OnEdited(); });
+        clearHotkeyButton = AddButton(ButtonKind.Plain, "", () => { hotkeyBox.Combo = null; OnEdited(); });
 
-        statusLabel = AddLabel("");
-        deleteButton = AddButton(ButtonKind.Danger, "Delete", "", "", Delete, focusable: true);
-        saveButton = AddButton(ButtonKind.Accent, "Add", "", "Ctrl+S", () => Save(), focusable: true);
+        statusLabel = AddLabel();
+        deleteButton = AddButton(ButtonKind.Danger, "", Delete, focusable: true);
+        saveButton = AddButton(ButtonKind.Accent, "", () => Save(), focusable: true);
+        tooltip.SetToolTip(saveButton, "Ctrl+S");
 
-        foreach (var box in new[] { nameBox, commandBox, groupBox, matchBox }) box.TextChanged += (_, _) => OnEdited();
+        foreach (var box in new[] { nameBox, commandBox, secretBox, groupBox, matchBox }) box.TextChanged += (_, _) => OnEdited();
         statusTimer.Tick += (_, _) => { statusTimer.Stop(); statusLabel.Text = ""; };
 
         // Tab order: the fields in reading order, then Save.
-        var order = new Control[] { nameField, commandField, groupField, matchField, hotkeyField, saveButton, deleteButton, filterField, list };
+        var order = new Control[] { nameField, commandField, secretField, secretButton, groupField, matchField, hotkeyField, saveButton, deleteButton, filterField, list };
         for (var i = 0; i < order.Length; i++) order[i].TabIndex = i;
 
         ReadDocument();
         RebuildGroupChips();
         RebuildList(null);
         BeginNew(null, null);
-        ApplyUi();
+        ApplyTexts();
     }
 
     // ----- Building blocks -----
 
-    FieldBox AddField(out TextBox box, TextBox? custom = null, bool mono = false, string hint = "")
+    FieldBox AddField(out TextBox box, TextBox? custom = null, bool mono = false, Func<string>? cue = null)
     {
         var field = new FieldBox(Ui, custom, mono);
         box = field.Box;
-        if (hint.Length > 0)
+        if (cue != null)
         {
             var target = field.Box;
-            target.HandleCreated += (_, _) => NativeMethods.SendMessage(target.Handle, NativeMethods.EM_SETCUEBANNER, (IntPtr)1, hint);
+            cues[target] = cue;
+            target.HandleCreated += (_, _) => UpdateCue(target);
         }
         Controls.Add(field);
         return field;
     }
 
-    Label AddLabel(string text)
+    void UpdateCue(TextBox box)
+    {
+        if (box.IsHandleCreated)
+            NativeMethods.SendMessage(box.Handle, NativeMethods.EM_SETCUEBANNER, (IntPtr)1, cues[box]());
+    }
+
+    Label AddLabel()
     {
         var label = new Label
         {
-            Text = text,
             AutoSize = false,
             UseMnemonic = false,
+            UseCompatibleTextRendering = false, // drawn the way PlaceLabel measures it
             ForeColor = Theme.TextDim,
             BackColor = Theme.Window,
             TextAlign = ContentAlignment.MiddleLeft,
@@ -205,13 +239,87 @@ public sealed class CommandEditorForm : ScaledForm
         return label;
     }
 
-    FlatButton AddButton(ButtonKind kind, string text, string glyph, string tip, Action onPress, bool focusable = false)
+    FlatButton AddButton(ButtonKind kind, string glyph, Action onPress, bool focusable = false)
     {
-        var button = new FlatButton(Ui, kind, focusable) { Text = text, Glyph = glyph };
-        if (tip.Length > 0) tooltip.SetToolTip(button, tip);
+        var button = new FlatButton(Ui, kind, focusable) { Glyph = glyph };
         button.Pressed += (_, _) => onPress();
         Controls.Add(button);
         return button;
+    }
+
+    /// <summary>A small (i) that explains a field when the mouse is over it, or when it is clicked.</summary>
+    FlatButton AddInfo(Func<Texts, string> text)
+    {
+        var clicked = false;
+        var info = AddButton(ButtonKind.Icon, Glyphs.Info, () => { });
+        infos[info] = text;
+        info.Pressed += (_, _) =>
+        {
+            // Windows takes a tooltip away on a click; here a click asks for it.
+            clicked = true;
+            infoTip.Show(text(Lang.T), info, 0, info.Height + Ui.Px(4), 30000);
+        };
+        info.MouseLeave += (_, _) =>
+        {
+            if (!clicked) return;
+            clicked = false;
+            infoTip.Hide(info);
+            infoTip.SetToolTip(info, null); // registered again, or it would stop appearing by itself
+            infoTip.SetToolTip(info, text(Lang.T));
+        };
+        return info;
+    }
+
+    // ----- Language -----
+
+    void SwitchLanguage()
+    {
+        var next = Lang.Current == Language.Turkish ? Language.English : Language.Turkish;
+        if (LanguagePicked != null) LanguagePicked(next); // the panel switches, and this window with it
+        else
+        {
+            Lang.Set(next);
+            ApplyTexts();
+        }
+    }
+
+    /// <summary>Puts every text in the current language. What is typed in the fields stays.</summary>
+    internal void ApplyTexts()
+    {
+        var t = Lang.T;
+        Text = t.EditorTitle;
+        nameLabel.Text = t.NameLabel;
+        commandLabel.Text = t.CommandLabel;
+        groupLabel.Text = t.GroupLabel;
+        matchLabel.Text = t.MatchLabel;
+        hotkeyLabel.Text = t.HotkeyLabel;
+        secretButton.Text = t.SecretToggle;
+        cursorButton.Text = t.InsertCursor;
+        clearHotkeyButton.Text = t.Clear;
+        notepadButton.Text = t.OpenInNotepad;
+        languageButton.Text = Lang.NameOf(Lang.Current == Language.Turkish ? Language.English : Language.Turkish);
+        deleteButton.Text = confirmDelete ? t.ReallyDelete : t.Delete;
+
+        tooltip.SetToolTip(upButton, t.MoveUpTip);
+        tooltip.SetToolTip(downButton, t.MoveDownTip);
+        tooltip.SetToolTip(notepadButton, t.OpenInNotepadTip);
+        tooltip.SetToolTip(languageButton, t.LanguageTip);
+        tooltip.SetToolTip(clearHotkeyButton, t.ClearTip);
+        foreach (var info in infos) infoTip.SetToolTip(info.Key, info.Value(t));
+        foreach (var box in cues.Keys) UpdateCue(box);
+
+        UpdateHeading();
+        UpdateEye();
+        UpdateHint();
+        list.Invalidate();
+        ApplyUi(); // the labels are as wide as their text
+    }
+
+    void UpdateHeading()
+    {
+        var t = Lang.T;
+        headingLabel.Text = editing == null ? t.NewCommand : string.Format(t.EditHeading, editing.Name);
+        saveButton.Text = editing == null ? t.Add : t.Save;
     }
 
     // ----- Layout -----
@@ -221,12 +329,19 @@ public sealed class CommandEditorForm : ScaledForm
         var ui = Ui;
         SuspendLayout();
         Font = ui.Text;
-        foreach (var button in Controls.OfType<FlatButton>()) button.Ui = ui;
+        foreach (var control in Controls.OfType<FlatButton>()) control.Ui = ui;
         foreach (var box in Controls.OfType<FieldBox>()) box.Ui = ui;
         foreach (var caption in Controls.OfType<Label>()) caption.Font = ui.Text;
         hintLabel.Font = ui.Small;
+        headingLabel.Font = ui.Bold;
+
+        // A new font makes the list select its row again. That is not the user moving to another command,
+        // which would save what is typed so far.
+        var wasLoading = loading;
+        loading = true;
         list.Font = ui.Text;
         list.ItemHeight = ui.Px(26);
+        loading = wasLoading;
 
         int pad = ui.Px(14), gap = ui.Px(8), field = ui.Px(30), label = ui.Px(18), section = ui.Px(12);
         var leftWidth = ui.Px(280);
@@ -236,33 +351,47 @@ public sealed class CommandEditorForm : ScaledForm
 
         // Right column first: it decides the height.
         var y = pad;
-        nameLabel.Bounds = new Rectangle(rightX, y, rightWidth, label);
+        headingLabel.Bounds = new Rectangle(rightX, y, rightWidth, ui.Px(20));
+        y += headingLabel.Height + ui.Px(10);
+
+        PlaceLabel(nameLabel, nameInfo, rightX, y, label);
         y += label + ui.Px(2);
         nameField.Bounds = new Rectangle(rightX, y, rightWidth, field);
         y += field + section;
 
-        var cursorWidth = ui.Px(116);
-        commandLabel.Bounds = new Rectangle(rightX, y, rightWidth - cursorWidth - gap, label);
-        cursorButton.Bounds = new Rectangle(rightX + rightWidth - cursorWidth, y - ui.Px(4), cursorWidth, ui.Px(22));
+        // Command, with its two helpers at the right end of the same row.
+        PlaceLabel(commandLabel, commandInfo, rightX, y, label);
+        int info = ui.Px(20), small = ui.Px(22), top = y - ui.Px(4);
+        var x = rightX + rightWidth - info;
+        cursorInfo.Bounds = new Rectangle(x, y, info, label);
+        x -= ui.Px(112) + ui.Px(2);
+        cursorButton.Bounds = new Rectangle(x, top, ui.Px(112), small);
+        x -= ui.Px(10) + info;
+        secretInfo.Bounds = new Rectangle(x, y, info, label);
+        x -= ui.Px(62) + ui.Px(2);
+        secretButton.Bounds = new Rectangle(x, top, ui.Px(62), small);
         y += label + ui.Px(2);
         commandField.Bounds = new Rectangle(rightX, y, rightWidth, ui.Px(76));
+        eyeButton.Bounds = new Rectangle(rightX + rightWidth - field, y, field, field);
+        secretField.Bounds = new Rectangle(rightX, y, rightWidth - field - ui.Px(4), field);
         y += commandField.Height + ui.Px(4);
         hintLabel.Bounds = new Rectangle(rightX, y, rightWidth, label);
+        PlaceHint();
         y += label + section;
 
-        groupLabel.Bounds = new Rectangle(rightX, y, rightWidth, label);
+        PlaceLabel(groupLabel, groupInfo, rightX, y, label);
         y += label + ui.Px(2);
         groupField.Bounds = new Rectangle(rightX, y, ui.Px(190), field);
         groupChipArea = Rectangle.FromLTRB(groupField.Right + gap, y + ui.Px(3), rightX + rightWidth, y + ui.Px(27));
         PlaceGroupChips();
         y += field + section;
 
-        matchLabel.Bounds = new Rectangle(rightX, y, rightWidth, label);
+        PlaceLabel(matchLabel, matchInfo, rightX, y, label);
         y += label + ui.Px(2);
         matchField.Bounds = new Rectangle(rightX, y, rightWidth, field);
         y += field + section;
 
-        hotkeyLabel.Bounds = new Rectangle(rightX, y, rightWidth, label);
+        PlaceLabel(hotkeyLabel, hotkeyInfo, rightX, y, label);
         y += label + ui.Px(2);
         hotkeyField.Bounds = new Rectangle(rightX, y, ui.Px(240), field);
         clearHotkeyButton.Bounds = new Rectangle(hotkeyField.Right + gap, y, ui.Px(64), field);
@@ -276,17 +405,28 @@ public sealed class CommandEditorForm : ScaledForm
         var height = y;
 
         // Left column: filter, list, and the row of small buttons under it.
-        var small = ui.Px(28);
+        var button = ui.Px(28);
         filterField.Bounds = new Rectangle(pad, pad, leftWidth, field);
-        var bottomRow = height - pad - small;
+        var bottomRow = height - pad - button;
         list.Bounds = Rectangle.FromLTRB(pad, filterField.Bottom + gap, pad + leftWidth, bottomRow - gap);
-        upButton.Bounds = new Rectangle(pad, bottomRow, small, small);
-        downButton.Bounds = new Rectangle(upButton.Right + ui.Px(4), bottomRow, small, small);
-        notepadButton.Bounds = Rectangle.FromLTRB(downButton.Right + gap, bottomRow, pad + leftWidth, bottomRow + small);
+        upButton.Bounds = new Rectangle(pad, bottomRow, button, button);
+        downButton.Bounds = new Rectangle(upButton.Right + ui.Px(4), bottomRow, button, button);
+        languageButton.Bounds = new Rectangle(pad + leftWidth - ui.Px(64), bottomRow, ui.Px(64), button);
+        notepadButton.Bounds = Rectangle.FromLTRB(downButton.Right + gap, bottomRow, languageButton.Left - ui.Px(4), bottomRow + button);
 
         ClientSize = new Size(width, height);
         ResumeLayout(false);
         Invalidate();
+    }
+
+    // Right under the box that is showing; the one for a secret is lower than the one for a command.
+    void PlaceHint() => hintLabel.Top = (isSecret ? secretField : commandField).Bottom + Ui.Px(4);
+
+    // The label is as wide as its text, with the (i) right after it.
+    void PlaceLabel(Label label, FlatButton info, int x, int y, int height)
+    {
+        label.Bounds = new Rectangle(x, y, TextRenderer.MeasureText(label.Text, Ui.Text).Width + Ui.Px(6), height);
+        info.Bounds = new Rectangle(label.Right, y, Ui.Px(20), height);
     }
 
     void PlaceGroupChips()
@@ -330,6 +470,7 @@ public sealed class CommandEditorForm : ScaledForm
         try
         {
             document = CommandFile.LoadDocument(baseDir);
+            document.SealSecrets(); // one written by hand is encrypted with the next save
             stamp = Stamp();
         }
         catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { } // keep what we had
@@ -427,14 +568,14 @@ public sealed class CommandEditorForm : ScaledForm
         else if (row.IsNew)
         {
             Ui.DrawGlyph(g, Glyphs.Add, ui.IconsSmall, new Rectangle(x, e.Bounds.Top, ui.Px(16), e.Bounds.Height), Theme.Accent);
-            TextRenderer.DrawText(g, "New command", ui.Text, new Rectangle(x + ui.Px(20), e.Bounds.Top, width - ui.Px(20), e.Bounds.Height),
+            TextRenderer.DrawText(g, Lang.T.NewCommand, ui.Text, new Rectangle(x + ui.Px(20), e.Bounds.Top, width - ui.Px(20), e.Bounds.Height),
                 Theme.Accent, RowFlags);
         }
         else if (row.Entry is { } entry)
         {
             var nameWidth = width * 45 / 100;
             TextRenderer.DrawText(g, entry.Name, ui.Text, new Rectangle(x, e.Bounds.Top, nameWidth, e.Bounds.Height), Theme.Text, RowFlags);
-            TextRenderer.DrawText(g, entry.Text, ui.Mono,
+            TextRenderer.DrawText(g, entry.IsSecret ? SecretBox.Mask : entry.Text, ui.Mono,
                 new Rectangle(x + nameWidth + ui.Px(8), e.Bounds.Top, width - nameWidth - ui.Px(8), e.Bounds.Height), Theme.TextDim, RowFlags);
         }
     }
@@ -466,20 +607,25 @@ public sealed class CommandEditorForm : ScaledForm
     void BeginNew(string? name, string? group)
     {
         editing = null;
-        LoadValues(name ?? "", "", group ?? "", null);
+        LoadValues(name ?? "", "", group ?? "", null, secret: false);
     }
 
     void LoadFields(CommandEntry entry)
     {
         editing = entry;
-        LoadValues(entry.Name, entry.Text, entry.Group, entry.Hotkey);
+        LoadValues(entry.Name, entry.Text, entry.Group, entry.Hotkey, entry.IsSecret);
     }
 
-    void LoadValues(string name, string text, string group, KeyCombo? hotkey)
+    void LoadValues(string name, string text, string group, KeyCombo? hotkey, bool secret)
     {
         loading = true;
+        isSecret = loadedIsSecret = secret;
+        secretUnreadable = false;
+        if (secret) secretUnreadable = !SecretBox.TryUnprotect(text, out text);
+        loadedText = text;
+        commandBox.Text = secret ? "" : text;
+        secretBox.Text = secret ? text : "";
         nameBox.Text = loadedName = name;
-        commandBox.Text = loadedText = text;
         groupBox.Text = loadedGroup = group;
         matchBox.Text = loadedMatch = MatchOf(group);
         hotkeyBox.Combo = loadedHotkey = hotkey;
@@ -488,8 +634,44 @@ public sealed class CommandEditorForm : ScaledForm
         closeArmed = false;
         ResetDeleteConfirm();
         deleteButton.Enabled = upButton.Enabled = downButton.Enabled = editing != null;
-        saveButton.Text = editing == null ? "Add" : "Save";
+        ShowSecret(false); // hidden again for every command that is opened
+        UpdateCue(secretBox);
+        UpdateHeading();
         UpdateHint();
+    }
+
+    // ----- Secret -----
+
+    /// <summary>The box the command is typed in: the ordinary one, or the one with dots.</summary>
+    TextBox ActiveBox => isSecret ? secretBox : commandBox;
+
+    /// <summary>The command as typed. A secret is taken literally, spaces included.</summary>
+    string TypedCommand => isSecret ? secretBox.Text : CommandEditing.CleanText(commandBox.Text);
+
+    void ToggleSecret()
+    {
+        loading = true;
+        if (isSecret) commandBox.Text = secretBox.Text;
+        else secretBox.Text = CommandEditing.CleanText(commandBox.Text);
+        (isSecret ? secretBox : commandBox).Text = "";
+        isSecret = !isSecret;
+        loading = false;
+        ShowSecret(false);
+        OnEdited();
+        ActiveBox.Focus();
+    }
+
+    void ShowSecret(bool visible)
+    {
+        secretBox.PasswordChar = visible ? '\0' : '●';
+        UpdateEye();
+    }
+
+    void UpdateEye()
+    {
+        var hidden = secretBox.PasswordChar != '\0';
+        eyeButton.Glyph = hidden ? Glyphs.Show : Glyphs.Hide;
+        tooltip.SetToolTip(eyeButton, hidden ? Lang.T.ShowSecretTip : Lang.T.HideSecretTip);
     }
 
     string MatchOf(string group)
@@ -497,7 +679,8 @@ public sealed class CommandEditorForm : ScaledForm
 
     bool IsDirty
         => nameBox.Text.Trim() != loadedName
-        || CommandEditing.CleanText(commandBox.Text) != loadedText
+        || isSecret != loadedIsSecret
+        || TypedCommand != loadedText
         || groupBox.Text.Trim() != loadedGroup
         || matchBox.Text.Trim() != loadedMatch
         || !Nullable.Equals(hotkeyBox.Combo, loadedHotkey);
@@ -522,10 +705,19 @@ public sealed class CommandEditorForm : ScaledForm
 
     void UpdateHint()
     {
+        var t = Lang.T;
         var text = commandBox.Text;
-        hintLabel.Text = text.EndsWith(" ", StringComparison.Ordinal) ? "Ends with a space: the cursor waits there for the next word."
-            : text.Contains(TypedText.CursorMarker) ? "The cursor goes back to {cursor} after the command is typed."
-            : "Typed exactly as written. Enter is never pressed.";
+        hintLabel.Text = isSecret ? t.HintSecret
+            : text.EndsWith(" ", StringComparison.Ordinal) ? t.HintTrailingSpace
+            : text.Contains(TypedText.CursorMarker) ? t.HintCursor
+            : t.HintPlain;
+
+        secretButton.Selected = isSecret;
+        commandField.Visible = !isSecret;
+        secretField.Visible = isSecret;
+        eyeButton.Shown = isSecret;
+        PlaceHint();
+        cursorButton.Enabled = !isSecret; // {cursor} means nothing inside a password
         matchBox.ReadOnly = groupBox.Text.Trim().Length == 0;
         matchBox.BackColor = Theme.Field;
         matchBox.ForeColor = matchBox.ReadOnly ? Theme.TextDim : Theme.Text;
@@ -567,7 +759,7 @@ public sealed class CommandEditorForm : ScaledForm
     {
         saved = null;
         var name = nameBox.Text.Trim();
-        var text = CommandEditing.CleanText(commandBox.Text);
+        var text = TypedCommand;
         var group = groupBox.Text.Trim();
         var hotkey = hotkeyBox.Combo;
 
@@ -579,11 +771,20 @@ public sealed class CommandEditorForm : ScaledForm
             editing = old == null ? null : FindSame(old);
         }
 
+        if (isSecret)
+        {
+            // Not retyped: keep the stored value, which may be one that can't be read on this PC.
+            var untouched = loadedIsSecret && editing is { IsSecret: true } && text == loadedText;
+            text = untouched ? editing!.Text : text.Length == 0 ? "" : SecretBox.Protect(text);
+        }
+
         var others = document.Entries.Where(e => !ReferenceEquals(e, editing)).ToList();
-        var error = CommandEditing.Validate(name, text, group, hotkey, others, searchHotkey);
+        var error = CommandEditing.Validate(name, text, group, hotkey, others, searchHotkey, isSecret);
         if (error != null) return error;
 
-        var entry = editing == null ? document.Add(name, text, group, hotkey) : document.Update(editing, name, text, group, hotkey);
+        var entry = editing == null
+            ? document.Add(name, text, group, hotkey, isSecret)
+            : document.Update(editing, name, text, group, hotkey, isSecret);
         if (entry.Group.Length > 0) document.SetGroupMatch(entry.Group, matchBox.Text);
         if (!Write()) return Messages.CannotSave;
 
@@ -607,14 +808,14 @@ public sealed class CommandEditorForm : ScaledForm
         {
             RebuildList(null);
             BeginNew(null, saved.Group); // the next one most likely goes in the same group
-            ShowStatus("Added: " + saved.Name, Theme.Success);
+            ShowStatus(string.Format(Lang.T.Added, saved.Name), Theme.Success);
             nameBox.Focus();
         }
         else
         {
             RebuildList(saved);
             LoadFields(saved);
-            ShowStatus("Saved", Theme.Success);
+            ShowStatus(Lang.T.Saved, Theme.Success);
         }
         return true;
     }
@@ -626,7 +827,7 @@ public sealed class CommandEditorForm : ScaledForm
         if (!confirmDelete)
         {
             confirmDelete = true;
-            deleteButton.Text = "Really delete?";
+            deleteButton.Text = Lang.T.ReallyDelete;
             return;
         }
 
@@ -636,13 +837,13 @@ public sealed class CommandEditorForm : ScaledForm
         RebuildGroupChips();
         RebuildList(null);
         BeginNew(null, null);
-        ShowStatus("Deleted: " + name, Theme.Success);
+        ShowStatus(string.Format(Lang.T.Deleted, name), Theme.Success);
     }
 
     void ResetDeleteConfirm()
     {
         confirmDelete = false;
-        deleteButton.Text = "Delete";
+        deleteButton.Text = Lang.T.Delete;
     }
 
     void MoveEntry(int delta)
@@ -688,10 +889,23 @@ public sealed class CommandEditorForm : ScaledForm
     {
         FollowOutsideChanges();
         if (FindSame(like) is not { } entry) return;
+        if (IsDirty)
+        {
+            if (ReferenceEquals(entry, editing)) return; // already open, with changes: leave them
+            if (Commit(out _) is { } error)
+            {
+                ShowStatus(error, Theme.Warning);        // can't be saved as it is: don't throw it away either
+                return;
+            }
+            RebuildGroupChips();
+            if (FindSame(like) is not { } again) return;
+            entry = again;
+        }
+
         RebuildList(entry);
         LoadFields(entry);
-        commandBox.Select();
-        commandBox.Select(commandBox.TextLength, 0); // cursor at the end, nothing selected: a stray key must not replace the command
+        ActiveBox.Select();
+        ActiveBox.Select(ActiveBox.TextLength, 0); // cursor at the end, nothing selected: a stray key must not replace the command
     }
 
     protected override void OnActivated(EventArgs e)
@@ -713,16 +927,16 @@ public sealed class CommandEditorForm : ScaledForm
                 if (!IsDirty || Save()) { RebuildList(null); BeginNew(null, null); nameBox.Focus(); }
                 return true;
             case Keys.Enter when nameBox.Focused:
-                commandBox.Focus();
+                ActiveBox.Focus();
                 return true;
-            case Keys.Enter when commandBox.Focused || groupBox.Focused || matchBox.Focused || hotkeyBox.Focused:
+            case Keys.Enter when ActiveBox.Focused || groupBox.Focused || matchBox.Focused || hotkeyBox.Focused:
                 Save();
                 return true;
             case Keys.Escape:
                 if (IsDirty && !closeArmed)
                 {
                     closeArmed = true;
-                    ShowStatus("Unsaved changes: press Esc again to close", Theme.Warning);
+                    ShowStatus(Lang.T.UnsavedEsc, Theme.Warning);
                 }
                 else Close();
                 return true;
@@ -732,14 +946,36 @@ public sealed class CommandEditorForm : ScaledForm
 
     // ----- For tests -----
 
-    internal void SetFields(string name, string text, string group = "", string match = "", KeyCombo? hotkey = null)
+    internal void SetFields(string name, string text, string group = "", string match = "", KeyCombo? hotkey = null, bool secret = false)
     {
+        if (secret != isSecret) ToggleSecret();
         nameBox.Text = name;
-        commandBox.Text = text;
+        ActiveBox.Text = text;
         groupBox.Text = group;
         matchBox.Text = match;
         hotkeyBox.Combo = hotkey;
     }
+
+    internal void PressEye() => ShowSecret(secretBox.PasswordChar != '\0');
+    internal bool SecretIsHidden => secretBox.PasswordChar != '\0';
+    internal string SecretText => secretBox.Text;
+    internal bool IsSecret => isSecret;
+    internal string Heading => headingLabel.Text;
+
+    /// <summary>Every label, button and field that is on show, with its place in the window.</summary>
+    internal IEnumerable<KeyValuePair<string, Rectangle>> Places()
+    {
+        foreach (Control c in Controls)
+        {
+            var hidden = c is FlatButton { Shown: false } || (isSecret ? c == commandField : c == secretField);
+            if (!hidden) yield return new(c.GetType().Name + " \"" + c.Text + "\"", c.Bounds);
+        }
+    }
+
+    /// <summary>The buttons whose text doesn't fit.</summary>
+    internal string[] CutOffButtons => Controls.OfType<FlatButton>()
+        .Where(b => b.Text.Length > 0 && TextRenderer.MeasureText(b.Text, Ui.Text, b.Size, TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Width > b.Width - Ui.Px(8))
+        .Select(b => b.Text).ToArray();
 
     internal string StatusText => statusLabel.Text;
     internal string NameText => nameBox.Text;
@@ -753,9 +989,13 @@ public sealed class CommandEditorForm : ScaledForm
         if (disposing)
         {
             statusTimer.Dispose();
-            tooltip.Dispose();
             Icon?.Dispose();
         }
         base.Dispose(disposing);
+        if (disposing)
+        {
+            tooltip.Dispose(); // after the controls they serve are gone
+            infoTip.Dispose();
+        }
     }
 }

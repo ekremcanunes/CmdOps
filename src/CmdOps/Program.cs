@@ -20,6 +20,7 @@ static class Program
         AppDomain.CurrentDomain.UnhandledException += (_, e) => Fail(e.ExceptionObject as Exception);
 
         var baseDir = AppDomain.CurrentDomain.BaseDirectory;
+        Lang.Set(PanelState.Load(baseDir).Language ?? Lang.FromWindows());
         Application.Run(new PanelForm(baseDir, Settings.Load(baseDir)));
         mutex.ReleaseMutex();
     }

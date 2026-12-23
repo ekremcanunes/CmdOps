@@ -12,28 +12,31 @@ public static class CommandEditing
     /// </summary>
     /// <param name="others">Every other command in the file (not the one being edited).</param>
     /// <param name="searchHotkey">The shortcut that opens the search box.</param>
+    /// <param name="secret">The text is a password or token.</param>
     public static string? Validate(string name, string text, string group, KeyCombo? hotkey,
-        IReadOnlyList<CommandEntry> others, KeyCombo? searchHotkey)
+        IReadOnlyList<CommandEntry> others, KeyCombo? searchHotkey, bool secret = false)
     {
+        var t = Lang.T;
         name = name.Trim();
-        if (name.Length == 0) return "Give the command a name";
-        if (name.Contains("=")) return "The name can't contain =";
-        if (name[0] == '#' || name[0] == '[') return "The name can't start with # or [";
-        CommandDocument.SplitHotkey(name, out _, out var hidden);
-        if (hidden != null) return "The name can't end with | and a shortcut";
+        if (name.Length == 0) return t.GiveName;
+        if (name.Contains("=")) return t.NameNoEquals;
+        if (name[0] == '#' || name[0] == '[') return t.NameNoStart;
+        CommandDocument.SplitAttributes(name, out _, out var hiddenHotkey, out var hiddenMark);
+        if (hiddenHotkey != null || hiddenMark) return t.NameNoAttribute;
 
-        if (CleanText(text).Length == 0) return "Type the command to send";
+        if (secret && text.Length == 0) return t.TypeSecret;
+        if (!secret && CleanText(text).Length == 0) return t.TypeCommand;
 
         group = group.Trim();
-        if (group.IndexOfAny(new[] { '[', ']', '=', '@' }) >= 0) return "The group can't contain [ ] = or @";
-        if (group.StartsWith("#")) return "The group can't start with #";
+        if (group.IndexOfAny(new[] { '[', ']', '=', '@' }) >= 0) return t.GroupBadChars;
+        if (group.StartsWith("#")) return t.GroupNoHash;
 
         if (hotkey is { } combo)
         {
-            if (!combo.IsGlobal) return "A shortcut needs Ctrl, Alt or Win";
-            if (searchHotkey is { } search && search.Equals(combo)) return combo + " already opens the search box";
+            if (!combo.IsGlobal) return t.ShortcutNeedsModifier;
+            if (searchHotkey is { } search && search.Equals(combo)) return string.Format(t.ShortcutOpensSearch, combo);
             var clash = others.FirstOrDefault(o => o.Hotkey is { } taken && taken.Equals(combo));
-            if (clash != null) return combo + " is already used by " + clash.Name;
+            if (clash != null) return string.Format(t.ShortcutUsedBy, combo, clash.Name);
         }
         return null;
     }

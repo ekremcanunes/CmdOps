@@ -7,16 +7,22 @@ namespace CmdOps;
 /// <summary>One button on the panel: its label, the text it types, and optionally a group and a shortcut.</summary>
 public sealed class CommandEntry
 {
-    public CommandEntry(string name, string text, string group = "", KeyCombo? hotkey = null)
+    public CommandEntry(string name, string text, string group = "", KeyCombo? hotkey = null, bool secret = false)
     {
         Name = name;
         Text = text;
         Group = group;
         Hotkey = hotkey;
+        IsSecret = secret;
     }
 
     public string Name { get; }
+
+    /// <summary>What is typed. For a secret: the encrypted value as it stands in the file (see <see cref="SecretBox"/>).</summary>
     public string Text { get; }
+
+    /// <summary>A password or token: never shown, never searched, never put on the clipboard.</summary>
+    public bool IsSecret { get; }
     /// <summary>The [Group] header the command sits under. Empty when it comes before any header.</summary>
     public string Group { get; }
     /// <summary>Types the command from any window.</summary>
@@ -87,31 +93,39 @@ public static class CommandFile
     /// <summary>
     /// Writes commands.txt. The new text goes to a temporary file first and then takes the old one's place,
     /// so a crash halfway can't leave a broken list; the previous version stays as commands.txt.bak.
+    /// The exception is a save that turns readable text into a secret: the previous version still shows it,
+    /// so no copy of that is kept and an older backup is removed as well.
     /// </summary>
     public static void Save(string baseDir, CommandDocument document)
     {
+        document.SealSecrets();
+        var keepBackup = !document.ForgetPrevious;
         var path = Path.Combine(baseDir, UserFileName);
         var temp = path + ".tmp";
+        var backup = Path.Combine(baseDir, BackupFileName);
         File.WriteAllText(temp, document.ToString(), new UTF8Encoding(document.HasBom));
 
-        if (!File.Exists(path))
-        {
-            File.Move(temp, path);
-            return;
-        }
+        if (!keepBackup && File.Exists(backup)) File.Delete(backup);
 
-        var backup = Path.Combine(baseDir, BackupFileName);
+        if (!File.Exists(path)) File.Move(temp, path);
+        else if (!TryReplace(temp, path, keepBackup ? backup : null))
+        {
+            if (keepBackup) File.Copy(path, backup, overwrite: true);
+            File.Copy(temp, path, overwrite: true);
+            File.Delete(temp);
+        }
+        document.ForgetPrevious = false;
+    }
+
+    static bool TryReplace(string source, string destination, string? backup)
+    {
         try
         {
-            File.Replace(temp, path, backup);
-            return;
+            File.Replace(source, destination, backup);
+            return true;
         }
-        catch (IOException) { }                  // some network and FAT drives can't swap files in place
-        catch (System.PlatformNotSupportedException) { }
-
-        File.Copy(path, backup, overwrite: true);
-        File.Copy(temp, path, overwrite: true);
-        File.Delete(temp);
+        catch (IOException) { return false; }    // some network and FAT drives can't swap files in place
+        catch (System.PlatformNotSupportedException) { return false; }
     }
 
     /// <summary>

@@ -3,30 +3,39 @@ using System.Collections.Generic;
 namespace CmdOps;
 
 /// <summary>
-/// The warnings the panel shows in its header. They are all here so a test can check that the longest
-/// one still fits at the narrowest panel width.
+/// The warnings the panel shows in its header, in the current language. They are all here so a test can
+/// check that the longest one still fits at the narrowest panel width, in every language.
 /// </summary>
 public static class Messages
 {
-    public const string NoTarget = "No target window";
-    public const string FocusNotReturned = "Focus not returned";
-    public const string ClipboardBusy = "Clipboard busy";
-    public const string CannotCreate = "Cannot create commands.txt";
-    public const string CannotSave = "Cannot save commands.txt";
-    public const string Stopped = "Stopped";
-    public const string WindowChanged = "Window changed: typing stopped";
-    public const string Blocked = "Blocked: is the window running as admin?";
-    public const string AdminWindow = "Can't type into an administrator window";
-    public const string KeysHeld = "Release Ctrl, Alt and Shift first";
+    public static string NoTarget => Lang.T.NoTarget;
+    public static string FocusNotReturned => Lang.T.FocusNotReturned;
+    public static string ClipboardBusy => Lang.T.ClipboardBusy;
+    public static string CannotCreate => Lang.T.CannotCreate;
+    public static string CannotSave => Lang.T.CannotSave;
+    public static string Stopped => Lang.T.Stopped;
+    public static string WindowChanged => Lang.T.WindowChanged;
+    public static string Blocked => Lang.T.Blocked;
+    public static string AdminWindow => Lang.T.AdminWindow;
+    public static string KeysHeld => Lang.T.KeysHeld;
+    public static string CannotUnlock => Lang.T.CannotUnlock;
 
-    public static string CannotType(char c)
-        => "Keys mode can't type " + (char.IsControl(c) || char.IsSurrogate(c) ? "U+" + ((int)c).ToString("X4") : "'" + c + "'");
+    /// <summary>Like CannotType, without naming the character: it is part of a password.</summary>
+    public static string CannotTypeSecret => Lang.T.CannotTypeSecret;
 
-    public static string ShortcutInUse(string combo) => "Shortcut in use: " + combo;
+    public static string CannotType(char c) => CannotType(Lang.T, c);
+    public static string ShortcutInUse(string combo) => string.Format(Lang.T.ShortcutInUse, combo);
 
-    public static IEnumerable<string> All => new[]
+    static string CannotType(Texts t, char c)
+        => string.Format(t.CannotType, char.IsControl(c) || char.IsSurrogate(c) ? "U+" + ((int)c).ToString("X4") : "'" + c + "'");
+
+    public static IEnumerable<string> All => AllIn(Lang.T);
+
+    /// <summary>Every warning, with the longest values a placeholder can take.</summary>
+    public static IEnumerable<string> AllIn(Texts t) => new[]
     {
-        NoTarget, FocusNotReturned, ClipboardBusy, CannotCreate, CannotSave, Stopped, WindowChanged, Blocked,
-        AdminWindow, KeysHeld, CannotType('ş'), ShortcutInUse("Ctrl+Alt+Shift+PageDown"),
+        t.NoTarget, t.FocusNotReturned, t.ClipboardBusy, t.CannotCreate, t.CannotSave, t.Stopped, t.WindowChanged,
+        t.Blocked, t.AdminWindow, t.KeysHeld, t.CannotUnlock, t.CannotTypeSecret, CannotType(t, 'ş'),
+        string.Format(t.ShortcutInUse, "Ctrl+Alt+Shift+PageDown"),
     };
 }
