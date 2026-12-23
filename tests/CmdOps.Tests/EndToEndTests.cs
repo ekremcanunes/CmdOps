@@ -407,7 +407,7 @@ public class EndToEndTests
             Assert.Equal(new[] { "df -h", "uptime", "before it was on" }, form.VisibleCommandNames);
 
             // Deleted from the list, then typed with the button: it is back.
-            form.ForgetCopied();
+            form.ClearCopied();
             Assert.Empty(form.VisibleCommandNames);
             form.TypeClipboard();
             form.StopTyping();

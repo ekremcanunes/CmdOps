@@ -63,10 +63,10 @@ public class ClipboardHistoryTests
         Assert.Equal(5, form.VisibleCommandNames.Length);
         var places = form.Places().ToList();
         var client = new System.Drawing.Rectangle(System.Drawing.Point.Empty, form.PanelPreferredSize);
-        foreach (var tile in places.Where(p => p.Key.StartsWith("tile")))
+        foreach (var tile in places.Where(p => p.Key.StartsWith("tile") || p.Key == "clear"))
         {
             Assert.True(client.Contains(tile.Value));
-            Assert.True(tile.Value.Width >= 2 * command.Width);
+            if (tile.Key != "clear") Assert.True(tile.Value.Width >= 2 * command.Width);
             Assert.DoesNotContain(places, p => p.Key != tile.Key && p.Value.IntersectsWith(tile.Value));
         }
 
@@ -122,6 +122,25 @@ public class ClipboardHistoryTests
         form.SetClipboardHistory(false);
         form.SetClipboardHistory(true);
         Assert.Empty(form.VisibleCommandNames);
+    }
+
+    [Fact]
+    public void Panel_ClearEmptiesTheList_AndTheHistoryStaysOn()
+    {
+        using var dir = new TempDir();
+        using var form = Form(dir);
+        Assert.DoesNotContain(form.Places(), p => p.Key == "clear"); // only on its own tab
+        form.SelectGroup(ClipboardHistory.Group);
+        form.SetClipboardHistory(true);
+        Assert.Contains(form.Places(), p => p.Key == "clear");
+        Assert.False(form.ClearButtonEnabled);
+
+        form.AddCopied("x");
+        Assert.True(form.ClearButtonEnabled);
+        form.ClearCopied();
+        Assert.Empty(form.VisibleCommandNames);
+        Assert.False(form.ClearButtonEnabled);
+        Assert.True(form.ClipboardHistoryOn);
     }
 
     [Fact]
